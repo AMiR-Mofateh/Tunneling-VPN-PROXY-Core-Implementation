@@ -32,7 +32,7 @@ def configure_interface(interface_name: str, ip_with_cidr: str, mtu: int) -> Non
 def create_configured_tun(interface_name: str, ip_with_cidr: str, mtu: int) -> int:
     tun_fd = create_tun_device(interface_name)
     configure_interface(interface_name, ip_with_cidr, mtu)
-    print(f"[TUN] اینترفیس '{interface_name}' با آدرس {ip_with_cidr} و MTU={mtu} فعال شد")
+    print(f"[TUN] Interface '{interface_name}' activated with address {ip_with_cidr} and MTU={mtu}")
     return tun_fd
 
 
