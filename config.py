@@ -23,6 +23,10 @@ SERVER_TUN_IP = "10.8.0.1"
 CLIENT_IP_POOL_START = 2      # اولین آی‌پی قابل‌تخصیص: 10.8.0.2
 CLIENT_IP_POOL_END = 254      # آخرین آی‌پی قابل‌تخصیص: 10.8.0.254
 
+# Proxy mode settings
+PROXY_LISTEN_HOST = "127.0.0.1"
+PROXY_LISTEN_PORT = 1080
+
 #رمز سزار
 CIPHER_SHIFT_KEY = 47
 
