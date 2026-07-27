@@ -3,6 +3,19 @@ import os
 import struct
 import subprocess
 
+if platform.system() != "Linux":
+    raise RuntimeError(
+        "tun_manager only works on Linux (/dev/net/tun + ioctl are Linux-only). "
+        f"Current system: {platform.system()}. If your server is Windows, run it "
+        "inside a Linux VM (or WSL2 with TUN support) - see README.md. "
+        "Proxy mode has no such restriction and works on any OS."
+    )
+
+# این ایمپورت عمداً بعد از بررسی پلتفرم قرار گرفته: fcntl فقط روی
+# لینوکس/یونیکس وجود دارد و اگر بالاتر از این خط اجرا نشویم (یعنی روی
+# ویندوز باشیم)، اصلاً به این خط نمی‌رسیم.
+import fcntl
+
 _TUNSETIFF = 0x400454CA
 _IFF_TUN = 0x0001     
 _IFF_NO_PI = 0x1000   
@@ -32,7 +45,7 @@ def configure_interface(interface_name: str, ip_with_cidr: str, mtu: int) -> Non
 def create_configured_tun(interface_name: str, ip_with_cidr: str, mtu: int) -> int:
     tun_fd = create_tun_device(interface_name)
     configure_interface(interface_name, ip_with_cidr, mtu)
-    print(f"[TUN] Interface '{interface_name}' activated with address {ip_with_cidr} and MTU={mtu}")
+    print(f"[TUN] Interface '{interface_name}' up with {ip_with_cidr}, MTU={mtu}")
     return tun_fd
 
 
