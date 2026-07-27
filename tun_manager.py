@@ -2,6 +2,7 @@ import fcntl
 import os
 import struct
 import subprocess
+import platform
 
 if platform.system() != "Linux":
     raise RuntimeError(
