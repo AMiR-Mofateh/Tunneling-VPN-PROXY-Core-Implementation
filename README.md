@@ -64,16 +64,16 @@ Everything — tunnel creation, data transfer, packet management, encryption, an
 ## 🧠 How It Works (Architecture)
 
 ```
-┌──────────────────┐        Encrypted TCP Tunnel        ┌──────────────────┐
-│      CLIENT       │ ◄─────────(port 4444)────────────► │       SERVER       │
-│                    │                                    │                    │
-│  tun0: 10.8.0.2    │                                    │  tun0: 10.8.0.1    │
-│  (all OS traffic   │        raw IP packets in/out       │  IP Forwarding: ON │
-│   or SOCKS5:1080)  │                                    │  iptables NAT/MASQ │
+┌──────────────────┐        Encrypted TCP Tunnel        ┌────────────────────┐
+│      CLIENT      │ ◄─────────(port 4444)────────────► │       SERVER       │
+│                  │                                    │                    │
+│  tun0: 10.8.0.2  │                                    │  tun0: 10.8.0.1    │
+│  (all OS traffic │        raw IP packets in/out       │  IP Forwarding: ON │
+│  or SOCKS5:1080) │                                    │  iptables NAT/MASQ │
 └──────────────────┘                                    └──────────┬─────────┘
-                                                                     │
-                                                                     ▼
-                                                              🌐 Real Internet
+                                                                   │
+                                                                   ▼
+                                                           🌐 Real Internet
 ```
 
 1. The **server** brings up a `tun0` interface, enables IP forwarding, and sets up NAT so anything arriving on `tun0` can reach the real internet and come back.
