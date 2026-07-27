@@ -1,16 +1,52 @@
-# 🛡️ Python Secure VPN & Proxy Tunnel
+<div align="center">
 
-![Python](https://img.shields.io/badge/Python-3.x-blue.svg)
-![Platform](https://img.shields.io/badge/Platform-Linux%20(Ubuntu)-orange.svg)
-![Network](https://img.shields.io/badge/Network-TUN%20%7C%20SOCKS5-success.svg)
-![Status](https://img.shields.io/badge/Status-Tested%20%26%20Working-brightgreen.svg)
+# 🛡️ Secure VPN & Proxy Tunnel
 
-A from-scratch implementation of a Virtual Private Network (VPN) and Proxy server in Python. This project encapsulates network traffic to create a secure, encrypted tunnel between a client and a server — no third-party VPN software, no black boxes.
+### 🔐 A from-scratch, userspace VPN & SOCKS5 proxy — built directly on raw TCP sockets and Linux `TUN`, with zero third-party VPN libraries.
+
+<br/>
+
+[![Python](https://img.shields.io/badge/Python-3.x-3776AB?style=for-the-badge&logo=python&logoColor=white)](#)
+[![Platform](https://img.shields.io/badge/Platform-Linux%20(Ubuntu)-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](#)
+[![Network](https://img.shields.io/badge/Network-TUN%20%7C%20SOCKS5-2496ED?style=for-the-badge&logo=wireshark&logoColor=white)](#)
+[![Security](https://img.shields.io/badge/Encryption-End--to--End-6f42c1?style=for-the-badge&logo=letsencrypt&logoColor=white)](#)
+[![Status](https://img.shields.io/badge/Status-Tested%20%26%20Verified-2ea043?style=for-the-badge&logo=checkmarx&logoColor=white)](#)
+
+<br/>
+
+**No OpenVPN. No WireGuard. No IPsec. Just raw sockets, `TUN`, and hand-rolled encryption —
+built entirely in userspace from the ground up.**
+
+</div>
+
+---
+
+## 📖 Overview
+
+This project implements a **Secure Tunneling Service** — the same core idea behind commercial VPNs — completely from scratch in Python, with **no pre-built VPN frameworks or protocols** allowed. Every layer was implemented manually: raw `TCP` socket programming, custom message framing over the TCP byte stream, `TUN` virtual interface management, End-to-End encryption, and server-side `NAT`/routing.
 
 It runs in two distinct modes, both built on top of the Linux `TUN` virtual network interface and raw sockets:
 
-- **🌍 Full-Tunnel Mode (`--mode tun`)** — routes **all** OS-level traffic through the server, exactly like a commercial VPN.
-- **🧦 Application-Level Proxy Mode (`--mode proxy`)** — spins up a local **SOCKS5** proxy so you can selectively tunnel individual applications (e.g. just your browser) without touching the rest of your system's routing.
+| Mode | What it does |
+|---|---|
+| 🌍 **Full-Tunnel** (`--mode tun`) | Routes **all** OS-level `IP` traffic through the server — exactly like a commercial VPN |
+| 🧦 **SOCKS5 Proxy** (`--mode proxy`) | Runs a local SOCKS5 proxy so individual apps (e.g. just the browser) can be tunneled selectively |
+
+> 💡 The system was verified to intercept traffic transparently at the network interface level — **no manual proxy configuration required** in the OS or browser for TUN mode — and to keep working correctly through NAT/firewall-restricted destinations (see [Firewall Bypass Test](#-firewall-bypass-test)).
+
+---
+
+## 🚫 Built With Zero Shortcuts
+
+Per the project constraints, **no ready-made VPN tools, protocols, or OS-level VPN configs were used anywhere in this implementation.** Specifically excluded:
+
+| ❌ Not used | ✅ Used instead |
+|---|---|
+| OpenVPN / WireGuard / IPsec | Hand-written `TCP` socket client/server |
+| OS VPN configs / services | Manually managed `TUN` interface (userspace) |
+| Any pre-built tunneling library | Custom encryption + custom packet framing |
+
+Everything — tunnel creation, data transfer, packet management, encryption, and NAT — runs as **userspace code written for this project**, on top of nothing but the standard `socket` and `TUN`/`TAP` kernel interfaces.
 
 ---
 
@@ -82,6 +118,42 @@ Then point any SOCKS5-aware app at `127.0.0.1:1080`, e.g.:
 ```bash
 curl --socks5 127.0.0.1:1080 https://example.com
 ```
+
+---
+
+## 🔒 Transport Layer & Security Design
+
+Since `TCP` is a **byte stream** with no built-in message boundaries, the protocol layer on top of it had to be designed manually to know where one packet ends and the next begins. This implementation handles:
+
+- 📏 **Length-prefixing** — every message declares its size before the payload, so the receiver knows exactly how many bytes to read.
+- ✂️ **Message boundary detection** — start/end of each logical packet is tracked explicitly, preventing multiple packets from blurring together in the stream.
+- 🧩 **Partial-read handling** — the receiver correctly reassembles messages even when TCP delivers them in fragments across multiple `recv()` calls.
+- 🔐 **End-to-End Encryption** — every packet is encrypted by the client *before* it touches the socket, and only decrypted by the server on the other end (and vice-versa for responses). Raw, unencrypted application data is **never** placed directly on the wire.
+
+## 🖥️ Server Responsibilities
+
+Beyond just forwarding packets, the server actively manages the whole tunnel lifecycle:
+
+- 👥 **Live client monitoring** — tracks how many clients are connected in real time, updating on every connect/disconnect.
+- 🗂️ **Port mapping table** — maintains a table of active connections (source port, destination port, owning client) so responses are routed back to the correct client without collisions.
+- 🔑 **Client authentication** — validates each client before granting it a virtual IP and tunnel access.
+- 🌐 **NAT / Masquerading** — rewrites outgoing packets to use the server's own IP before sending them to their real destination, then reverses the process for the return trip.
+
+---
+
+## 🚧 Firewall Bypass Test
+
+To prove the tunnel isn't just "working" but actually solving a real connectivity problem, a dedicated adversarial test was run:
+
+1. A **third VM** acting as the destination server has a firewall rule that **explicitly blocks** the client's real IP (`iptables` DROP/REJECT).
+2. With the tunnel **off**, the client attempts a direct `ping`/`curl` to that machine → ❌ blocked, request times out / is rejected.
+3. The secure tunnel is then started between client and server — **the firewall rule on the destination is never touched.**
+4. The exact same request is sent again from the client, now routed through the tunnel.
+
+**✅ Pass criteria (all met):**
+- Direct client → destination connectivity is impossible while the firewall rule is active.
+- The *same* request succeeds once routed through the tunnel.
+- The destination machine sees the request coming from the **server's IP**, not the client's real IP — proving genuine NAT-based masquerading, not a fluke.
 
 ---
 
@@ -187,4 +259,18 @@ Despite a full webpage loading in the client's browser, capturing on the physica
 
 ## 📄 License
 
-This project was built for educational purposes as part of a networking/security coursework submission. Feel free to fork and extend it.
+This project was built for educational purposes as part of a networking/security coursework submission — every network and security layer implemented from scratch, with no VPN frameworks involved. Feel free to fork and extend it.
+
+---
+
+<div align="center">
+
+### ⭐ If this project helped you or you just think it's cool, consider giving it a star!
+
+**It really helps and keeps this kind of from-scratch, no-shortcuts project going 🙌**
+
+<br/>
+
+Made with 🐍 Python, 🔧 raw sockets, and way too much `tcpdump`
+
+</div>
