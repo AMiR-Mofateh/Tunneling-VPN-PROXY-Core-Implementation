@@ -1,7 +1,6 @@
 import json
 import socket
 import struct
-
 import cipher
 
 # اندازه پیشوند طول پیام: ۴ بایت -> عدد صحیح بدون علامت Big-Endian
@@ -57,15 +56,41 @@ def _recv_raw(sock: socket.socket) -> bytes:
 # سطح بالا: بسته‌های آیپی  (استفاده در حلقهٔ اصلی تونل)
 # --------------------------------------------------
 
-def send_ip_packet(sock: socket.socket, ip_packet: bytes) -> None:
-    """ارسال یه بستهٔ آیپی خام از طریق تونل امن"""
-    _send_raw(sock, ip_packet)
+def send_frame(sock: socket.socket, data: bytes) -> None:
+    """ارسال یک بلوک بایت دلخواه از طریق تونل امن"""
+    _send_raw(sock, data)
 
 
-def recv_ip_packet(sock: socket.socket) -> bytes:
-    """دریافت یک بستهٔ آیپی خام از تونل امن"""
+def recv_frame(sock: socket.socket) -> bytes:
+    """دریافت یک بلوک بایت دلخواه از تونل امن"""
     return _recv_raw(sock)
 
+
+# نام‌های اختصاصی‌تر برای خوانایی بهتر در کد TUN mode (دقیقاً همان تابع عمومی)
+send_ip_packet = send_frame
+recv_ip_packet = recv_frame
+
+
+class FrameStreamReader:
+    def __init__(self, sock: socket.socket):
+        self._sock = sock
+        self._buffer = bytearray()
+
+    def read_exactly(self, num_bytes: int) -> bytes:
+        while len(self._buffer) < num_bytes:
+            self._buffer.extend(recv_frame(self._sock))
+        result = bytes(self._buffer[:num_bytes])
+        del self._buffer[:num_bytes]
+        return result
+
+    def take_buffered_extra(self) -> bytes:
+        """
+        هر بایت اضافی که از فریم‌های قبلی باقی مانده را برمی‌گرداند (مثلاً
+        داده‌ای که برنامه بلافاصله بعد از هندشیک SOCKS5 فرستاده است)
+        """
+        extra = bytes(self._buffer)
+        self._buffer.clear()
+        return extra
 
 # ---------------------------------------------------------------------------
 # سطح بالا: پیام‌های کنترلی با فرمت جیسون (مثلاً برای احراز هویت)
