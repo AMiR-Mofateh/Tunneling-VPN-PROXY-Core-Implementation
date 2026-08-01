@@ -10,7 +10,7 @@ import proxy_client
 import routing
 
 # مشابه server.py: ایمپورت tun_manager عمداً conditional است، چون
-# Proxy mode به آن نیازی ندارد و باید حتی روی ویندوز هم قابل اجرا باشد.
+# Proxy mode به آن نیازی نداره و باید حتی روی ویندوز هم قابل اجرا باشد
 try:
     import tun_manager
     TUN_MODE_SUPPORTED = True
@@ -65,6 +65,22 @@ class TunModeClient:
         )
 
     # -------------------------------------------------------------------
+    def _handle_control_message(self, message: dict) -> None:
+        """
+        پیام‌های کنترلی که سرور ممکنه وسط یک تونل فعال بفرسته (فاز ۲):
+        Kick دستی توسط ادمین (۴.۳) یا اتمام سهمیه (۳.۲)
+        """
+        msg_type = message.get("type")
+        reason = message.get("reason", "No reason given")
+        if msg_type == "kick":
+            print(f"[!] Disconnected by the administrator: {reason}")
+        elif msg_type == "quota_exceeded":
+            print(f"[!] {reason}")
+            print("[!] Request more quota from the user portal, then reconnect.")
+        else:
+            print(f"[!] Unexpected control message from server: {message}")
+
+    # -------------------------------------------------------------------
     def run_forwarding_loop(self) -> None:
         """حلقهٔ اصلی: انتقال دوطرفهٔ بسته‌ها بین رابط TUN و سوکت TCP"""
         print("[*] Tunnel established - Waiting for traffic... (Ctrl+C to exit)")
@@ -73,12 +89,16 @@ class TunModeClient:
 
             for ready_fd in readable:
                 if ready_fd == self.tun_fd:
-                    # ترافیک از سیستم‌عامل کاربر آمده؛ باید رمزگذاری و به سرور ارسال شود
+                    # ترافیک از سیستم‌عامل کاربر آمده؛ باید رمزگذاری و به سرور ارسال بشع
                     ip_packet = tun_manager.read_packet(self.tun_fd, config.MTU)
                     protocol.send_ip_packet(self.sock, ip_packet)
                 else:
-                    # پاسخ از سرور آمده؛ باید رمزگشایی و به سیستم‌عامل تحویل داده شود
-                    ip_packet = protocol.recv_ip_packet(self.sock)
+                    # پاسخ از سرور آمده؛ باید رمزگشایی و به سیستم‌عامل تحویل داده شه
+                    try:
+                        ip_packet = protocol.recv_ip_packet(self.sock)
+                    except protocol.ControlMessage as exc:
+                        self._handle_control_message(exc.message)
+                        return
                     tun_manager.write_packet(self.tun_fd, ip_packet)
 
     # -------------------------------------------------------------------
