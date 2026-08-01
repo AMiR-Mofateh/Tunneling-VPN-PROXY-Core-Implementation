@@ -3,6 +3,7 @@ import struct
 import threading
 
 import database
+import firewall
 import protocol
 
 _SOCKS_VERSION = 0x05
@@ -34,7 +35,8 @@ class SocksError(Exception):
 # -----------------------------
 
 def _read_greeting(reader: protocol.FrameStreamReader) -> None:
-    """مرحلهٔ اول: مذاکرهٔ متد احراز هویت. لیست متدها را نادیده می‌گیریم و همیشه no-auth انتخاب می‌کنیم"""
+    """مرحلهٔ اول: مذاکرهٔ متد احراز هویت. لیست متدها را نادیده می‌گیریم و همیشه 
+    no-auth انتخاب می‌کنیم"""
     version, num_methods = reader.read_exactly(2)
     if version != _SOCKS_VERSION:
         raise SocksError(_REP_GENERAL_FAILURE, f"Unsupported SOCKS version: {version}")
@@ -42,10 +44,9 @@ def _read_greeting(reader: protocol.FrameStreamReader) -> None:
 
 
 def _read_connect_request(reader: protocol.FrameStreamReader) -> tuple:
-    """
-    مرحلهٔ دوم:
-    درخواست کانکت خروجی: (host, port, is_domain)
-    """
+    """مرحلهٔ دوم: درخواست 
+    CONNECT
+     خروجی: (host, port, is_domain)"""
     version, cmd, _reserved, address_type = reader.read_exactly(4)
 
     if version != _SOCKS_VERSION:
@@ -68,7 +69,9 @@ def _read_connect_request(reader: protocol.FrameStreamReader) -> tuple:
 
 
 def _build_reply(reply_code: int) -> bytes:
-    """ساخت پاسخ استاندارد  چون به آدرس/پورت مقید واقعی نیازی نداریم، صفر می‌فرستیم"""
+    """ساخت پاسخ استاندارد 
+    SOCKS5
+    چون به آدرس/پورت مقید واقعی نیازی نداریم، صفر می‌فرستیم"""
     return bytes([_SOCKS_VERSION, reply_code, 0x00, _ATYP_IPV4]) + b"\x00\x00\x00\x00\x00\x00"
 
 
@@ -84,7 +87,12 @@ def _half_close(sock: socket.socket) -> None:
 
 
 def _notify_quota_exceeded(tunnel_sock: socket.socket) -> None:
-    """اطلاع best-effort به کلاینت پیش از قطع  شدن رله - معادل _notify_and_close سرور، برای TUN mode"""
+    """اطلاع 
+    best-effort
+    به کلاینت پیش از قط  شدن رله - معادل 
+    _notify_and_close
+    سرور، برای 
+    TUN mode"""
     try:
         protocol.send_json(tunnel_sock, {"type": "quota_exceeded", "reason": "Data quota exceeded."})
     except OSError:
@@ -98,8 +106,10 @@ def _relay_upstream_to_tunnel(upstream_sock: socket.socket, tunnel_sock: socket.
             chunk = upstream_sock.recv(4096)
             if not chunk:
                 break
-            protocol.send_frame(tunnel_sock, chunk)
 
+            session.download_limiter.consume(len(chunk))  #  ۳.۱: Shaping - این اتصال ترد اختصاصی خودشو داره
+
+            protocol.send_frame(tunnel_sock, chunk)
             database.update_session_bytes(session.db_session_id, bytes_up=0, bytes_down=len(chunk))
             new_status = database.increment_usage(session.user_id, bytes_up=0, bytes_down=len(chunk))
             if new_status == "exhausted":
@@ -116,8 +126,10 @@ def _relay_tunnel_to_upstream(tunnel_sock: socket.socket, upstream_sock: socket.
     try:
         while True:
             chunk = protocol.recv_frame(tunnel_sock)
-            upstream_sock.sendall(chunk)
 
+            session.upload_limiter.consume(len(chunk))
+
+            upstream_sock.sendall(chunk)
             database.update_session_bytes(session.db_session_id, bytes_up=len(chunk), bytes_down=0)
             new_status = database.increment_usage(session.user_id, bytes_up=len(chunk), bytes_down=0)
             if new_status == "exhausted":
@@ -135,11 +147,20 @@ def _relay_tunnel_to_upstream(tunnel_sock: socket.socket, upstream_sock: socket.
 
 def handle_proxy_session(session) -> None:
     """
-    یک نشست (session.sock تازه احراز هویت‌شده، mode == "proxy") را
-    می‌گیرد، هندشیک SOCKS5 را کامل می‌کند، به مقصد درخواستی وصل می‌شه،
-    مقصد را در تاریخچهٔ ترافیک ثبت می‌کند ( ۴.۱ - به‌همراه دامنه، اگه
-    برنامه‌ی محلی به‌جای IP، دامنه فرستاده باشه) و رلهٔ دوطرفه را با
-    حسابداری مصرف ( ۲) تا آخر اتصال ادامه می‌دهد.
+    یک نشست 
+    (
+        session.sock
+        تازه احراز هویت‌شده
+        mode == "proxy"
+    )
+    رو  می‌گیرد، هندشیک 
+    SOCKS5
+    رو کامل می‌کنه به مقصد درخواستی وصل می‌شه
+    مقصد رو در تاریخچهٔ ترافیک ثبت می‌کند ( ۴.۱ - به‌همراه دامنه، اگه
+    برنامه‌ی محلی به‌جای 
+    IP،
+    دامنه فرستاده باشه) و رلهٔ دوطرفه را با
+    حسابداری مصرف (بخش ۲) تا آخر اتصال ادامه می‌دهد.
     """
     tunnel_sock = session.sock
     reader = protocol.FrameStreamReader(tunnel_sock)
@@ -155,7 +176,32 @@ def handle_proxy_session(session) -> None:
             protocol.send_frame(tunnel_sock, _build_reply(exc.reply_code))
             raise
 
-        # TODO (لایه ۴): تطبیق قوانین فایروال دقیقاً همین‌جا، قبل از اتصال به upstream، اعمال می‌شه
+        """  ۶.۲:
+             فایروال - قوانین بر اساس
+             IP/پورت
+             هستن، پس اگه کلاینت
+             دامنه فرستاده 
+             (SOCKS5 با Proxy DNS)
+             قبل از چک، یه بار 
+             resolve
+             می‌کنیم؛ خودِ 
+             resolve
+             هنوز هیچ اتصالی به 
+             upstream
+             برقرار نمی‌کنه
+        """
+        try:
+            ip_to_check = socket.gethostbyname(host) if is_domain else host
+        except OSError:
+            ip_to_check = None
+
+        if ip_to_check and firewall.is_blocked(session.user_id, ip_to_check, port):
+            print(f"[Proxy] '{session.username}': destination {host}:{port} blocked by firewall policy")
+            database.log_traffic(session.user_id, session.db_session_id, ip_to_check, port, "TCP",
+                                  domain=(host if is_domain else None), blocked=True)
+            protocol.send_frame(tunnel_sock, _build_reply(_REP_GENERAL_FAILURE))
+            raise SocksError(_REP_GENERAL_FAILURE, f"Destination {host}:{port} is blocked by firewall policy")
+
         try:
             upstream_sock = socket.create_connection((host, port), timeout=_UPSTREAM_CONNECT_TIMEOUT)
         except OSError as exc:
@@ -169,7 +215,9 @@ def handle_proxy_session(session) -> None:
         domain = host if is_domain else None
         database.log_traffic(session.user_id, session.db_session_id, resolved_ip, port, "TCP", domain=domain)
 
-        # اگر برنامه بلافاصله بعد از CONNECT (پیش از دریافت پاسخ ما) داده فرستاده باشد
+        # اگر برنامه بلافاصله بعد از 
+        # CONNECT
+        # (پیش از دریافت پاسخ ما) داده فرستاده باشد
         leftover = reader.take_buffered_extra()
         if leftover:
             upstream_sock.sendall(leftover)
