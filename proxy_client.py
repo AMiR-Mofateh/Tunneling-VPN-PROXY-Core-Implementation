@@ -42,6 +42,11 @@ def _relay_tunnel_to_local(tunnel_sock: socket.socket, local_sock: socket.socket
         while True:
             chunk = protocol.recv_frame(tunnel_sock)
             local_sock.sendall(chunk)
+    except protocol.ControlMessage as exc:
+        # سرور وسط این اتصال یک پیام کنترلی فرستاده (مثلاً اتمام سهمیه)؛
+        # همین یک اتصال SOCKS5 باید ببنده، دقیقاً مثل هر قط  دیگه‌ای
+        reason = exc.message.get("reason", "")
+        print(f"[Proxy][!] Server sent a control message ({exc.message.get('type')}): {reason}")
     except (protocol.ProtocolError, OSError):
         pass
     finally:
@@ -50,8 +55,8 @@ def _relay_tunnel_to_local(tunnel_sock: socket.socket, local_sock: socket.socket
 
 def _handle_local_connection(local_sock: socket.socket, username: str, password: str) -> None:
     """
-    برای هر اتصال جدید به پورت محلی پروکسی: یک اتصال تي سی پی کاملاً جدید و
-    جداگانه به سرور باز می‌کند، احراز هویت می‌کند و رلهٔ دوطرفهٔ بایت خام
+    برای هر اتصال جدید به پورت محلی پروکسی: یک اتصال تی‌سی‌پی کاملاً جدید
+    و جداگانه به سرور باز می‌کند، احراز هویت می‌کند و رلهٔ دوطرفهٔ بایت خام
     رو بین اتصال محلی و تونل برقرار می‌کنه
     """
     tunnel_sock = None
