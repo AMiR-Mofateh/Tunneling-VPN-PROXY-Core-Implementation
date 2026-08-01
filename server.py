@@ -8,8 +8,11 @@ import time
 
 import config
 import database
+import dns_sniffer
+import firewall
 import protocol
 import proxy_server
+import rate_limiter
 import routing
 
 
@@ -30,7 +33,7 @@ class ClientSession:
     """نگهداری اطلاعات یک کلاینت متصل و فعال (هم برای TUN mode و هم Proxy mode)"""
 
     def __init__(self, sock: socket.socket, address, username: str, user_id: int,
-                 db_session_id: int, mode: str, virtual_ip: str = None):
+                 db_session_id: int, mode: str, virtual_ip: str = None, rate_limit_bps=None):
         self.sock = sock
         self.address = address
         self.username = username
@@ -42,6 +45,11 @@ class ClientSession:
         # پیش‌فرض یعنی قط  عادی؛ kick_session این رو به "kicked" تغییر
         # می‌ده تا _unregister_client وضعیت درست رو تو دیتابیس ثبت کنه
         self.close_status = "closed"
+
+        # بخش ۳.۱: هر جهت (آپلود/دانلود) سطل توکن مستقل خودش رو داره تا
+        # اشباع یکی، اون‌یکی رو محدود نکنه. rate_limit_bps=None یعنی نامحدود.
+        self.upload_limiter = rate_limiter.create_limiter(rate_limit_bps)
+        self.download_limiter = rate_limiter.create_limiter(rate_limit_bps)
 
 
 class VirtualIPPool:
@@ -72,22 +80,27 @@ class ConnectionTable:
     """
     هر ورودی یک جریان (Flow) نشان می‌دهد: کدام کلاینت، به کدام مقصد با
     کدام پروتکل و کدام پورت مبدأ/مقصد در ارتباط بوده است. هدف، جلوگیری
-    از تداخل بسته‌ها، امکان ردیابی/دیباگ ارتباطات فعال در لایهٔ انتقال
+    از تداخل بسته‌ها، امکان ردیابی/دیباگ ارتباطات فعال در لایهٔ انتقال، و
+    (فاز ۲) تشخیص «Flow تازه» برای این‌که فقط یک‌بار به‌ازای هر مقصد
+    جدید در دیتابیس ثبت بشه، نه به‌ازای تک‌تک بسته‌ها.
     """
 
     def __init__(self):
         self._entries = {}
         self._lock = threading.Lock()
 
-    def record(self, virtual_ip: str, flow_info: dict) -> bool:
+    def record(self, virtual_ip: str, flow_info: dict, blocked: bool = False) -> bool:
         """
         ثبت یا به‌روزرسانی یک ورودی جدول بر اساس بستهٔ IP دریافت‌شده.
-        خروجی True یعنی این Flow کاملاً تازه‌ست (اولین‌باره دیده می‌شه).
+        خروجی True یعنی این ترکیب (Flow + وضعیت Blocked) کاملاً تازه‌ست.
+        blocked عمداً بخشی از کلید یکتایی‌ست: وقتی ادمین یک قانون فایروال
+        رو حذف/اضافه می‌کنه، همون Flow قبلی حالا با وضعیت متفاوتی دیده
+        می‌شه و باید دوباره در تاریخچهٔ ترافیک ثبت بشه (بخش ۶.۳).
         """
         if flow_info is None:
             return False
         key = (virtual_ip, flow_info["dst_ip"], flow_info["protocol"],
-               flow_info["src_port"], flow_info["dst_port"])
+               flow_info["src_port"], flow_info["dst_port"], blocked)
         with self._lock:
             is_new = key not in self._entries
             self._entries[key] = time.time()
@@ -124,7 +137,7 @@ def _parse_ip_header(packet: bytes):
 
     protocol_name = {1: "ICMP", 6: "TCP", 17: "UDP"}.get(protocol_number, str(protocol_number))
     return {"src_ip": src_ip, "dst_ip": dst_ip, "protocol": protocol_name,
-            "src_port": src_port, "dst_port": dst_port}
+            "src_port": src_port, "dst_port": dst_port, "header_length": header_length}
 
 
 # =============
@@ -139,11 +152,14 @@ class VPNServer:
                                      config.CLIENT_IP_POOL_START,
                                      config.CLIENT_IP_POOL_END)
         self.connection_table = ConnectionTable()
+        # بخش ۴.۱: کش سراسری IP->دامنه، پر شده از روی پاسخ‌های DNS دیده‌شده
+        # (فقط TUN mode بهش نیاز داره - Proxy mode دامنه رو مستقیم از SOCKS5 داره)
+        self.domain_cache = dns_sniffer.DomainCache()
 
         # کلید universal (هم TUN هم Proxy) - همون id ردیف sessions تو
         # دیتابیس. پنل ادمین (لایه ۵) دقیقاً با همین id، Kick می‌کنه.
         self.sessions_by_id = {}
-        # فقط TUN mode: برای مسیریابی بستهٔ برگشتی (۴.۲)، چون هر
+        # فقط TUN mode: برای مسیریابی بستهٔ برگشتی (بخش ۴.۲)، چون هر
         # کلاینت TUN یک آی‌پی مجازی یکتا داره
         self.sessions_by_ip = {}
         self.sessions_lock = threading.Lock()
@@ -186,7 +202,7 @@ class VPNServer:
         """
         ارسال best-effort یک پیام کنترلی، و بعد shutdown سوکت تا هر recv
         بلاک‌شده‌ای (چه تو ترد این کلاینت، چه تو ترد _tun_reader_loop)
-        بلافاصله بیدار بشه و ترد مسئول همون کلاینت وارد مسیر پاکسازی بشه
+        بلافاصله بیدار بشه و ترد مسئول همون کلاینت وارد مسیر پاکسازی بشه.
         """
         try:
             session.sock.settimeout(2)
@@ -200,8 +216,8 @@ class VPNServer:
 
     def kick_session(self, session_id: int, reason: str = "Disconnected by administrator") -> bool:
         """
-        قط  اجباری یک نشست فعال، صدا زده می‌شه از پنل ادمین (۴.۳).
-        خروجی True یعنی نشستی با این id فعال پیدا و قطع  شد، وگرنه False.
+        قط  اجباری یک نشست فعال، صدا زده می‌شه از پنل ادمین (بخش ۴.۳).
+        خروجی True یعنی نشستی با این id فعال پیدا و قط  شد، وگرنه False.
         """
         with self.sessions_lock:
             session = self.sessions_by_id.get(session_id)
@@ -212,15 +228,29 @@ class VPNServer:
         self._notify_and_close(session, "kick", reason)
         return True
 
+    def update_rate_limit_for_user(self, user_id: int, rate_limit_bps) -> int:
+        """
+        وقتی ادمین از پنل وب محدودیت سرعت یک کاربر رو عوض می‌کنه (علاوه بر
+        ذخیره تو دیتابیس با database.set_rate_limit)، این متد صدا زده
+        می‌شه تا نشست‌های همین حالا فعال آن کاربر هم فوراً به‌روز بشن، نه
+        فقط اتصال‌های بعدی. خروجی: تعداد نشست‌هایی که آپدیت شدن.
+        """
+        with self.sessions_lock:
+            sessions = [s for s in self.sessions_by_id.values() if s.user_id == user_id]
+        for session in sessions:
+            session.upload_limiter.update_rate(rate_limit_bps)
+            session.download_limiter.update_rate(rate_limit_bps)
+        return len(sessions)
+
     # --------------------
-    # احراز هویت (۲)
+    # احراز هویت (بخش ۲)
     # --------------------
     def _authenticate(self, client_sock: socket.socket) -> tuple:
         """
-        دریافت اطلاعات کاربری و حالت درخواستی (tun/proxy) از کلاینت و
-        اعتبارسنجی اونا
-        در صورت موفقیت (نام کاربری، حالت) را برمی‌گرداند، در غیر این
-        صورت PermissionError raise می‌کند
+        دریافت اطلاعات کاربری و حالت درخواستی (tun/proxy) از کلاینت،
+        اعتبارسنجی در برابر دیتابیس (Authentication) و بررسی سطح‌دسترسی
+        (Authorization: بلاک نبودن، اتمام‌نیافتن سهمیه).
+        موفق: (user، mode) برمی‌گردونه. ناموفق: PermissionError raise می‌کنه.
         """
         client_sock.settimeout(config.AUTH_TIMEOUT)
         try:
@@ -259,9 +289,9 @@ class VPNServer:
 
         return user, mode
 
-    # -------------------------------------------------------
+    # -------------------------------------------------------------------
     # رشتهٔ اختصاصی هر کلاینت: احراز هویت + مسیر TUN یا Proxy
-    # --------------------------------------------------------
+    # -------------------------------------------------------------------
     def _handle_client(self, client_sock: socket.socket, address) -> None:
         session = None
         try:
@@ -271,7 +301,7 @@ class VPNServer:
             if mode == "proxy":
                 db_session_id = database.create_session(user["id"], "proxy", client_addr)
                 session = ClientSession(client_sock, address, user["username"], user["id"],
-                                         db_session_id, "proxy")
+                                         db_session_id, "proxy", rate_limit_bps=user["rate_limit_bps"])
 
                 protocol.send_json(client_sock, {"type": "auth_ok"})
                 client_sock.settimeout(None)
@@ -288,7 +318,8 @@ class VPNServer:
 
             db_session_id = database.create_session(user["id"], "tun", client_addr, virtual_ip=virtual_ip)
             session = ClientSession(client_sock, address, user["username"], user["id"],
-                                     db_session_id, "tun", virtual_ip=virtual_ip)
+                                     db_session_id, "tun", virtual_ip=virtual_ip,
+                                     rate_limit_bps=user["rate_limit_bps"])
 
             protocol.send_json(client_sock, {
                 "type": "auth_ok",
@@ -296,7 +327,7 @@ class VPNServer:
                 "subnet_cidr": config.VPN_CIDR,
             })
 
-            client_sock.settimeout(None)  # از اینجا به بعد، یک اتصال بلندمدت تونل هس
+            client_sock.settimeout(None)  # از اینجا به بعد، یک اتصال بلندمدت تونل است
             self._register_client(session)
             self._forward_client_to_tun(session)
 
@@ -318,24 +349,39 @@ class VPNServer:
     def _forward_client_to_tun(self, session: ClientSession) -> None:
         """
         خواندن پیوستهٔ بسته از کلاینت، ثبت در جدول اتصالات + تاریخچهٔ
-        ترافیک ( ۴.۱)، به‌روزرسانی آمار مصرف ( ۲: Accounting)،
-        بررسی اتمام سهمیه ( ۳.۲)، و در نهایت تزریق به TUN
+        ترافیک (بخش ۴.۱)، به‌روزرسانی آمار مصرف (بخش ۲: Accounting)،
+        بررسی اتمام سهمیه (بخش ۳.۲)، و در نهایت تزریق به TUN.
         """
         while self.running:
             ip_packet = protocol.recv_ip_packet(session.sock)
-
             flow_info = _parse_ip_header(ip_packet)
-            is_new_flow = self.connection_table.record(session.virtual_ip, flow_info)
-            if is_new_flow:
-                # TODO (لایه ۴): تشخیص دامنه از DNS عبوری + تطبیق قوانین فایروال دقیقاً همین‌جا اضافه می‌شه
-                database.log_traffic(session.user_id, session.db_session_id, flow_info["dst_ip"],
-                                      flow_info["dst_port"], flow_info["protocol"])
+
+            # بخش ۶.۲: فایروال - همین اول چک می‌شه، قبل از محدودیت سرعت یا
+            # حسابداری، چون یک بستهٔ مسدودشده اصلاً نباید به مقصد برسه یا
+            # روی سهمیهٔ کاربر حساب بشه
+            if flow_info is not None and firewall.is_blocked(session.user_id, flow_info["dst_ip"], flow_info["dst_port"]):
+                if self.connection_table.record(session.virtual_ip, flow_info, blocked=True):
+                    domain = self.domain_cache.lookup(flow_info["dst_ip"])
+                    database.log_traffic(session.user_id, session.db_session_id, flow_info["dst_ip"],
+                                          flow_info["dst_port"], flow_info["protocol"], domain=domain, blocked=True)
+                continue
 
             packet_size = len(ip_packet)
+
+            # بخش ۳.۱: محدودیت سرعت (Policing) - اول از همه، چون اگه بسته
+            # همین‌جا دور انداخته بشه نباید حساب مصرف/تاریخچه‌ی ترافیک رو درگیر کنه
+            if not session.upload_limiter.consume_or_drop(packet_size):
+                continue
+
+            is_new_flow = self.connection_table.record(session.virtual_ip, flow_info, blocked=False)
+            if is_new_flow:
+                domain = self.domain_cache.lookup(flow_info["dst_ip"]) if flow_info else None
+                database.log_traffic(session.user_id, session.db_session_id, flow_info["dst_ip"],
+                                      flow_info["dst_port"], flow_info["protocol"], domain=domain)
+
             database.update_session_bytes(session.db_session_id, bytes_up=packet_size, bytes_down=0)
             new_status = database.increment_usage(session.user_id, bytes_up=packet_size, bytes_down=0)
 
-            # TODO (لایه ۳): محدودیت سرعت (Token Bucket) دقیقاً همین‌جا، قبل از نوشتن در TUN، اعمال می‌شه
             tun_manager.write_packet(self.server_tun_fd, ip_packet)
 
             if new_status == "exhausted":
@@ -343,15 +389,15 @@ class VPNServer:
                 return
 
     # -------------------------------------------------------------------
-    # رشتهٔ خوندن از TUN سرور و هدایت بسته به کلاینت مناسب (مسیر برگشتی)
+    # رشتهٔ خواندن از TUN سرور و هدایت بسته به کلاینت مناسب (مسیر برگشتی)
     # -------------------------------------------------------------------
     def _tun_reader_loop(self) -> None:
         """
-        بسته‌هایی که از اینترنت به سرور برمی‌گردن (پس از نت توسط کرنل)
+        بسته‌هایی که از اینترنت به سرور برمی‌گردند (پس از NAT توسط کرنل)،
         روی همین اینترفیس TUN سرور ظاهر می‌شوند. چون هر کلاینت یک آی‌پی
         مجازی یکتا دارد، آدرس مقصد بسته دقیقاً مشخص می‌کند این بسته باید
-        به کدام کلاینت برگردد (۴.۲) این مسیر دانلود هم باید در آمار
-        مصرف کاربر لحاظ بشه ( ۲: Accounting).
+        به کدام کلاینت برگردد (بخش ۴.۲). این مسیر دانلود هم باید در آمار
+        مصرف کاربر لحاظ بشه (بخش ۲: Accounting).
         """
         while self.running:
             try:
@@ -361,6 +407,9 @@ class VPNServer:
                 if flow_info is None:
                     continue
 
+                # بخش ۴.۱: اگه این بسته یک پاسخ DNS باشه، جفت دامنه/IP رو تو کش ذخیره کن
+                self.domain_cache.observe_dns_response(ip_packet, flow_info)
+
                 with self.sessions_lock:
                     session = self.sessions_by_ip.get(flow_info["dst_ip"])
 
@@ -368,6 +417,13 @@ class VPNServer:
                     continue  # مقصدی برای این بسته بین کلاینت‌های فعال پیدا نشد
 
                 packet_size = len(ip_packet)
+
+                # بخش ۳.۱: محدودیت سرعت (Policing، نه Shaping) - این ترد
+                # بین همه‌ی کلاینت‌ها مشترکه؛ اگه اینجا sleep می‌کردیم، کند
+                # بودن دانلود یک کلاینت، دانلود بقیه رو هم قفل می‌کرد
+                if not session.download_limiter.consume_or_drop(packet_size):
+                    continue
+
                 database.update_session_bytes(session.db_session_id, bytes_up=0, bytes_down=packet_size)
                 new_status = database.increment_usage(session.user_id, bytes_up=0, bytes_down=packet_size)
 
@@ -384,7 +440,7 @@ class VPNServer:
                 print(f"[!] Unexpected error in TUN reader loop: {exc}")
 
     # -------------------------------------------------
-    # تنظیمات حیاتی سیستم‌عامل: IP Forwarding و NAT ( ۵.۲ فاز یک)
+    # تنظیمات حیاتی سیستم‌عامل: IP Forwarding و NAT (بخش ۵.۲ فاز ۱)
     # -------------------------------------------------
     def _enable_ip_forwarding(self) -> None:
         """فعال‌سازی IP Forwarding در هستهٔ لینوکس - پیش‌نیاز NAT"""
