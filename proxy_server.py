@@ -2,6 +2,7 @@ import socket
 import struct
 import threading
 
+import database
 import protocol
 
 _SOCKS_VERSION = 0x05
@@ -41,7 +42,10 @@ def _read_greeting(reader: protocol.FrameStreamReader) -> None:
 
 
 def _read_connect_request(reader: protocol.FrameStreamReader) -> tuple:
-    """مرحلهٔ دوم: درخواست CONNECT. خروجی: (host, port)"""
+    """
+    مرحلهٔ دوم:
+    درخواست کانکت خروجی: (host, port, is_domain)
+    """
     version, cmd, _reserved, address_type = reader.read_exactly(4)
 
     if version != _SOCKS_VERSION:
@@ -51,18 +55,20 @@ def _read_connect_request(reader: protocol.FrameStreamReader) -> tuple:
 
     if address_type == _ATYP_IPV4:
         host = socket.inet_ntoa(reader.read_exactly(4))
+        is_domain = False
     elif address_type == _ATYP_DOMAIN:
         (domain_length,) = reader.read_exactly(1)
         host = reader.read_exactly(domain_length).decode("ascii", errors="ignore")
+        is_domain = True
     else:
         raise SocksError(_REP_ATYP_NOT_SUPPORTED, f"Address type not supported (IPv6 not implemented): {address_type}")
 
     (port,) = struct.unpack(">H", reader.read_exactly(2))
-    return host, port
+    return host, port, is_domain
 
 
 def _build_reply(reply_code: int) -> bytes:
-    """ساخت پاسخ استاندارد SOCKS5؛ چون به آدرس/پورت مقید واقعی نیازی نداریم، صفر می‌فرستیم"""
+    """ساخت پاسخ استاندارد  چون به آدرس/پورت مقید واقعی نیازی نداریم، صفر می‌فرستیم"""
     return bytes([_SOCKS_VERSION, reply_code, 0x00, _ATYP_IPV4]) + b"\x00\x00\x00\x00\x00\x00"
 
 
@@ -77,26 +83,46 @@ def _half_close(sock: socket.socket) -> None:
         pass
 
 
-def _relay_upstream_to_tunnel(upstream_sock: socket.socket, tunnel_sock: socket.socket) -> None:
-    """خواندن بایت خام از سوکت مقصد واقعی، رمزگذاری، و ارسال به تونل"""
+def _notify_quota_exceeded(tunnel_sock: socket.socket) -> None:
+    """اطلاع best-effort به کلاینت پیش از قطع  شدن رله - معادل _notify_and_close سرور، برای TUN mode"""
+    try:
+        protocol.send_json(tunnel_sock, {"type": "quota_exceeded", "reason": "Data quota exceeded."})
+    except OSError:
+        pass
+
+
+def _relay_upstream_to_tunnel(upstream_sock: socket.socket, tunnel_sock: socket.socket, session) -> None:
+    """خواندن بایت خام از سوکت مقصد واقعی (دانلود)، رمزگذاری، ارسال به تونل، و ثبت آمار مصرف"""
     try:
         while True:
             chunk = upstream_sock.recv(4096)
             if not chunk:
                 break
             protocol.send_frame(tunnel_sock, chunk)
+
+            database.update_session_bytes(session.db_session_id, bytes_up=0, bytes_down=len(chunk))
+            new_status = database.increment_usage(session.user_id, bytes_up=0, bytes_down=len(chunk))
+            if new_status == "exhausted":
+                _notify_quota_exceeded(tunnel_sock)
+                break
     except (protocol.ProtocolError, OSError):
         pass
     finally:
         _half_close(tunnel_sock)
 
 
-def _relay_tunnel_to_upstream(tunnel_sock: socket.socket, upstream_sock: socket.socket) -> None:
-    """خوندن فریم رمزگذاری‌شده از تونل، رمزگشایی، و ارسال بایت خام به مقصد واقعی"""
+def _relay_tunnel_to_upstream(tunnel_sock: socket.socket, upstream_sock: socket.socket, session) -> None:
+    """خوندن فریم رمزگذاری‌شده از تونل (آپلود)، رمزگشایی، ارسال بایت خام به مقصد واقعی، و ثبت آمار مصرف"""
     try:
         while True:
             chunk = protocol.recv_frame(tunnel_sock)
             upstream_sock.sendall(chunk)
+
+            database.update_session_bytes(session.db_session_id, bytes_up=len(chunk), bytes_down=0)
+            new_status = database.increment_usage(session.user_id, bytes_up=len(chunk), bytes_down=0)
+            if new_status == "exhausted":
+                _notify_quota_exceeded(tunnel_sock)
+                break
     except (protocol.ProtocolError, OSError):
         pass
     finally:
@@ -107,12 +133,15 @@ def _relay_tunnel_to_upstream(tunnel_sock: socket.socket, upstream_sock: socket.
 # نقطهٔ ورود اصلی، صدا زده‌شده از server.py برای هر اتصال با mode=proxy
 # -------------------------------------------------------------------
 
-def handle_proxy_session(tunnel_sock: socket.socket) -> None:
+def handle_proxy_session(session) -> None:
     """
-    یک اتصال تونل که تازه احراز هویت شده (mode == "proxy") را می‌گیرد،
-    هندشیک SOCKS5 را کامل می‌کند، به مقصد درخواستی وصل می‌شه و رلهٔ
-    دوطرفه رو تا آخر اتصال ادامه میده
+    یک نشست (session.sock تازه احراز هویت‌شده، mode == "proxy") را
+    می‌گیرد، هندشیک SOCKS5 را کامل می‌کند، به مقصد درخواستی وصل می‌شه،
+    مقصد را در تاریخچهٔ ترافیک ثبت می‌کند ( ۴.۱ - به‌همراه دامنه، اگه
+    برنامه‌ی محلی به‌جای IP، دامنه فرستاده باشه) و رلهٔ دوطرفه را با
+    حسابداری مصرف ( ۲) تا آخر اتصال ادامه می‌دهد.
     """
+    tunnel_sock = session.sock
     reader = protocol.FrameStreamReader(tunnel_sock)
     upstream_sock = None
 
@@ -121,11 +150,12 @@ def handle_proxy_session(tunnel_sock: socket.socket) -> None:
         protocol.send_frame(tunnel_sock, bytes([_SOCKS_VERSION, _METHOD_NO_AUTH]))
 
         try:
-            host, port = _read_connect_request(reader)
+            host, port, is_domain = _read_connect_request(reader)
         except SocksError as exc:
             protocol.send_frame(tunnel_sock, _build_reply(exc.reply_code))
             raise
 
+        # TODO (لایه ۴): تطبیق قوانین فایروال دقیقاً همین‌جا، قبل از اتصال به upstream، اعمال می‌شه
         try:
             upstream_sock = socket.create_connection((host, port), timeout=_UPSTREAM_CONNECT_TIMEOUT)
         except OSError as exc:
@@ -133,7 +163,11 @@ def handle_proxy_session(tunnel_sock: socket.socket) -> None:
             raise SocksError(_REP_GENERAL_FAILURE, f"Connection to {host}:{port} failed: {exc}") from exc
 
         protocol.send_frame(tunnel_sock, _build_reply(_REP_SUCCESS))
-        print(f"[Proxy] SOCKS5 connection established -> destination: {host}:{port}")
+        print(f"[Proxy] '{session.username}': SOCKS5 connection established -> destination: {host}:{port}")
+
+        resolved_ip = upstream_sock.getpeername()[0]
+        domain = host if is_domain else None
+        database.log_traffic(session.user_id, session.db_session_id, resolved_ip, port, "TCP", domain=domain)
 
         # اگر برنامه بلافاصله بعد از CONNECT (پیش از دریافت پاسخ ما) داده فرستاده باشد
         leftover = reader.take_buffered_extra()
@@ -142,10 +176,10 @@ def handle_proxy_session(tunnel_sock: socket.socket) -> None:
 
         # رلهٔ دوطرفه: یک ترد برای هر جهت
         to_tunnel_thread = threading.Thread(
-            target=_relay_upstream_to_tunnel, args=(upstream_sock, tunnel_sock), daemon=True
+            target=_relay_upstream_to_tunnel, args=(upstream_sock, tunnel_sock, session), daemon=True
         )
         to_tunnel_thread.start()
-        _relay_tunnel_to_upstream(tunnel_sock, upstream_sock)
+        _relay_tunnel_to_upstream(tunnel_sock, upstream_sock, session)
         to_tunnel_thread.join(timeout=2)
 
     except SocksError as exc:
