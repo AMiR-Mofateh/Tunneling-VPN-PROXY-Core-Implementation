@@ -7,6 +7,7 @@ import threading
 import time
 
 import config
+import database
 import protocol
 import proxy_server
 import routing
@@ -26,18 +27,25 @@ except RuntimeError as _tun_import_error:
 # ====================
 
 class ClientSession:
-    """نگهداری اطلاعات یک کلاینت متصل و فعال"""
+    """نگهداری اطلاعات یک کلاینت متصل و فعال (هم برای TUN mode و هم Proxy mode)"""
 
-    def __init__(self, sock: socket.socket, address, username: str, virtual_ip: str):
+    def __init__(self, sock: socket.socket, address, username: str, user_id: int,
+                 db_session_id: int, mode: str, virtual_ip: str = None):
         self.sock = sock
         self.address = address
         self.username = username
-        self.virtual_ip = virtual_ip
+        self.user_id = user_id
+        self.db_session_id = db_session_id
+        self.mode = mode                # "tun" یا "proxy"
+        self.virtual_ip = virtual_ip    # فقط برای TUN mode پر می‌شه
         self.connected_at = time.time()
+        # پیش‌فرض یعنی قط  عادی؛ kick_session این رو به "kicked" تغییر
+        # می‌ده تا _unregister_client وضعیت درست رو تو دیتابیس ثبت کنه
+        self.close_status = "closed"
 
 
 class VirtualIPPool:
-    """استخر آی‌پی‌های مجازی برای تخصیص پویا و یکتا به کلاینت‌ها"""
+    """استخر آی‌پی‌های مجازی برای تخصیص پویا و یکتا به کلاینت‌ها (فقط TUN mode)"""
 
     def __init__(self, subnet_prefix: str, start: int, end: int):
         self._prefix = subnet_prefix
@@ -62,23 +70,28 @@ class VirtualIPPool:
 
 class ConnectionTable:
     """
-    هر ورودی یک جریان (Flow)  نشان می‌دهد: کدام کلاینت، به کدام مقصد
-    با کدام پروتکل و کدام پورت مبدأ/مقصد در ارتباط بوده است. هدف، جلوگیری
-    از تداخل بسته‌ها و امکان ردیابی/دیباگ ارتباطات فعال در لایهٔ انتقال است.
+    هر ورودی یک جریان (Flow) نشان می‌دهد: کدام کلاینت، به کدام مقصد با
+    کدام پروتکل و کدام پورت مبدأ/مقصد در ارتباط بوده است. هدف، جلوگیری
+    از تداخل بسته‌ها، امکان ردیابی/دیباگ ارتباطات فعال در لایهٔ انتقال
     """
 
     def __init__(self):
         self._entries = {}
         self._lock = threading.Lock()
 
-    def record(self, virtual_ip: str, flow_info: dict) -> None:
-        """ثبت یا به‌روزرسانی یک ورودی جدول بر اساس بستهٔ IP دریافت‌شده"""
+    def record(self, virtual_ip: str, flow_info: dict) -> bool:
+        """
+        ثبت یا به‌روزرسانی یک ورودی جدول بر اساس بستهٔ IP دریافت‌شده.
+        خروجی True یعنی این Flow کاملاً تازه‌ست (اولین‌باره دیده می‌شه).
+        """
         if flow_info is None:
-            return
+            return False
         key = (virtual_ip, flow_info["dst_ip"], flow_info["protocol"],
                flow_info["src_port"], flow_info["dst_port"])
         with self._lock:
+            is_new = key not in self._entries
             self._entries[key] = time.time()
+        return is_new
 
     def clear_client(self, virtual_ip: str) -> None:
         """حذف تمام ورودی‌های مربوط به یک کلاینت، هنگام قطع اتصال آن"""
@@ -126,39 +139,88 @@ class VPNServer:
                                      config.CLIENT_IP_POOL_START,
                                      config.CLIENT_IP_POOL_END)
         self.connection_table = ConnectionTable()
-        self.sessions_by_ip = {}          # virtual_ip -> ClientSession (برای مسیریابی برگشتی)
+
+        # کلید universal (هم TUN هم Proxy) - همون id ردیف sessions تو
+        # دیتابیس. پنل ادمین (لایه ۵) دقیقاً با همین id، Kick می‌کنه.
+        self.sessions_by_id = {}
+        # فقط TUN mode: برای مسیریابی بستهٔ برگشتی (۴.۲)، چون هر
+        # کلاینت TUN یک آی‌پی مجازی یکتا داره
+        self.sessions_by_ip = {}
         self.sessions_lock = threading.Lock()
+
         self.server_tun_fd = None
         self.running = True
 
     # ----------------------------
-    # مانیتورینگ کلاینت‌ها (بخش ۴.۱)
+    # مانیتورینگ کلاینت‌ها (بخش‌های ۴.۱ / ۴.۳)
     # ----------------------------
     def _register_client(self, session: ClientSession) -> None:
         with self.sessions_lock:
-            self.sessions_by_ip[session.virtual_ip] = session
-            client_count = len(self.sessions_by_ip)
-        print(f"[+] Client '{session.username}' connected - Assigned IP: {session.virtual_ip} "
+            self.sessions_by_id[session.db_session_id] = session
+            if session.mode == "tun":
+                self.sessions_by_ip[session.virtual_ip] = session
+            client_count = len(self.sessions_by_id)
+        ip_note = f" - Assigned IP: {session.virtual_ip}" if session.mode == "tun" else ""
+        print(f"[+] Client '{session.username}' connected in {session.mode.upper()} mode{ip_note} "
               f"| Online clients: {client_count}")
 
     def _unregister_client(self, session: ClientSession) -> None:
         with self.sessions_lock:
-            self.sessions_by_ip.pop(session.virtual_ip, None)
-            client_count = len(self.sessions_by_ip)
-        self.ip_pool.release(session.virtual_ip)
-        self.connection_table.clear_client(session.virtual_ip)
-        print(f"[-] Client '{session.username}' ({session.virtual_ip}) disconnected "
+            self.sessions_by_id.pop(session.db_session_id, None)
+            if session.mode == "tun" and session.virtual_ip:
+                self.sessions_by_ip.pop(session.virtual_ip, None)
+            client_count = len(self.sessions_by_id)
+
+        if session.mode == "tun" and session.virtual_ip:
+            self.ip_pool.release(session.virtual_ip)
+            self.connection_table.clear_client(session.virtual_ip)
+
+        database.close_session(session.db_session_id, status=session.close_status)
+        print(f"[-] Client '{session.username}' ({session.mode}) disconnected "
               f"| Online clients: {client_count}")
 
+    # ------------------------------------------------------------
+    # ارسال پیام کنترلی + قط  اجباری سوکت (Kick دستی یا اتمام سهمیه)
+    # ------------------------------------------------------------
+    def _notify_and_close(self, session: ClientSession, msg_type: str, reason: str) -> None:
+        """
+        ارسال best-effort یک پیام کنترلی، و بعد shutdown سوکت تا هر recv
+        بلاک‌شده‌ای (چه تو ترد این کلاینت، چه تو ترد _tun_reader_loop)
+        بلافاصله بیدار بشه و ترد مسئول همون کلاینت وارد مسیر پاکسازی بشه
+        """
+        try:
+            session.sock.settimeout(2)
+            protocol.send_json(session.sock, {"type": msg_type, "reason": reason})
+        except OSError:
+            pass
+        try:
+            session.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def kick_session(self, session_id: int, reason: str = "Disconnected by administrator") -> bool:
+        """
+        قط  اجباری یک نشست فعال، صدا زده می‌شه از پنل ادمین (۴.۳).
+        خروجی True یعنی نشستی با این id فعال پیدا و قطع  شد، وگرنه False.
+        """
+        with self.sessions_lock:
+            session = self.sessions_by_id.get(session_id)
+        if session is None:
+            return False
+
+        session.close_status = "kicked"
+        self._notify_and_close(session, "kick", reason)
+        return True
+
     # --------------------
-    # احراز هویت (بخش ۲.۲)
+    # احراز هویت (۲)
     # --------------------
     def _authenticate(self, client_sock: socket.socket) -> tuple:
         """
         دریافت اطلاعات کاربری و حالت درخواستی (tun/proxy) از کلاینت و
         اعتبارسنجی اونا
         در صورت موفقیت (نام کاربری، حالت) را برمی‌گرداند، در غیر این
-        صورت PermissionError raise می‌کند.
+        صورت PermissionError raise می‌کند
         """
         client_sock.settimeout(config.AUTH_TIMEOUT)
         try:
@@ -170,9 +232,20 @@ class VPNServer:
         password = request.get("password")
         mode = request.get("mode", "tun")
 
-        if config.VALID_USERS.get(username) != password:
+        # ---- Authentication ----
+        user = database.verify_credentials(username, password)
+        if user is None:
             protocol.send_json(client_sock, {"type": "auth_fail", "reason": "invalid_credentials"})
             raise PermissionError(f"Authentication failed for user '{username}'")
+
+        # ---- Authorization ----
+        if user["status"] == "blocked":
+            protocol.send_json(client_sock, {"type": "auth_fail", "reason": "account_blocked"})
+            raise PermissionError(f"User '{username}' is blocked by the administrator")
+
+        if user["status"] == "exhausted":
+            protocol.send_json(client_sock, {"type": "auth_fail", "reason": "quota_exhausted"})
+            raise PermissionError(f"User '{username}' has exhausted their data quota")
 
         if mode not in ("tun", "proxy"):
             protocol.send_json(client_sock, {"type": "auth_fail", "reason": "invalid_mode"})
@@ -184,24 +257,26 @@ class VPNServer:
                 f"Client requested TUN mode, but it is not supported on this server ({_TUN_UNAVAILABLE_REASON})"
             )
 
-        return username, mode
+        return user, mode
 
-    # -------------------------------------------------------------------
-    # رشتهٔ اختصاصی هر کلاینت: احراز هویت + انتقال بسته کلاینت -> TUN سرور
-    # -------------------------------------------------------------------
+    # -------------------------------------------------------
+    # رشتهٔ اختصاصی هر کلاینت: احراز هویت + مسیر TUN یا Proxy
+    # --------------------------------------------------------
     def _handle_client(self, client_sock: socket.socket, address) -> None:
         session = None
         try:
-            username, mode = self._authenticate(client_sock)
+            user, mode = self._authenticate(client_sock)
+            client_addr = f"{address[0]}:{address[1]}"
 
             if mode == "proxy":
-                # Proxy mode نیازی به IP مجازی یا رابط TUN ندارد؛ فقط یک
-                # اتصال TCP معمولی است که سرور روی آن SOCKS5 صحبت می‌کند.
+                db_session_id = database.create_session(user["id"], "proxy", client_addr)
+                session = ClientSession(client_sock, address, user["username"], user["id"],
+                                         db_session_id, "proxy")
+
                 protocol.send_json(client_sock, {"type": "auth_ok"})
                 client_sock.settimeout(None)
-                print(f"[+] Client '{username}' connected in Proxy mode ({address})")
-                proxy_server.handle_proxy_session(client_sock)
-                print(f"[-] Proxy mode connection closed for '{username}' ({address})")
+                self._register_client(session)
+                proxy_server.handle_proxy_session(session)
                 return
 
             # از اینجا به بعد فقط مسیر TUN mode است
@@ -211,7 +286,9 @@ class VPNServer:
                 print(f"[!] Server IP pool is full - Connection rejected for {address}")
                 return
 
-            session = ClientSession(client_sock, address, username, virtual_ip)
+            db_session_id = database.create_session(user["id"], "tun", client_addr, virtual_ip=virtual_ip)
+            session = ClientSession(client_sock, address, user["username"], user["id"],
+                                     db_session_id, "tun", virtual_ip=virtual_ip)
 
             protocol.send_json(client_sock, {
                 "type": "auth_ok",
@@ -219,7 +296,7 @@ class VPNServer:
                 "subnet_cidr": config.VPN_CIDR,
             })
 
-            client_sock.settimeout(None)  # از اینجا به بعد، یک اتصال بلندمدت تونل است
+            client_sock.settimeout(None)  # از اینجا به بعد، یک اتصال بلندمدت تونل هس
             self._register_client(session)
             self._forward_client_to_tun(session)
 
@@ -229,52 +306,86 @@ class VPNServer:
             pass  # قطع عادی یا ناگهانی اتصال کلاینت
         except OSError:
             pass
+        except Exception as exc:
+            # محافظت در برابر خطاهای غیرمنتظره (مثلاً یک قفل موقت دیتابیس)
+            # تا فقط ترد همین یک کلاینت متاثر بشه، نه کل سرور
+            print(f"[!] Unexpected error while handling client {address}: {exc}")
         finally:
             if session is not None:
                 self._unregister_client(session)
             client_sock.close()
 
     def _forward_client_to_tun(self, session: ClientSession) -> None:
-        """خواندن پیوستهٔ بسته از کلاینت، رمزگشایی (در protocol.py)، ثبت در جدول و تزریق به TUN"""
+        """
+        خواندن پیوستهٔ بسته از کلاینت، ثبت در جدول اتصالات + تاریخچهٔ
+        ترافیک ( ۴.۱)، به‌روزرسانی آمار مصرف ( ۲: Accounting)،
+        بررسی اتمام سهمیه ( ۳.۲)، و در نهایت تزریق به TUN
+        """
         while self.running:
             ip_packet = protocol.recv_ip_packet(session.sock)
 
             flow_info = _parse_ip_header(ip_packet)
-            self.connection_table.record(session.virtual_ip, flow_info)
+            is_new_flow = self.connection_table.record(session.virtual_ip, flow_info)
+            if is_new_flow:
+                # TODO (لایه ۴): تشخیص دامنه از DNS عبوری + تطبیق قوانین فایروال دقیقاً همین‌جا اضافه می‌شه
+                database.log_traffic(session.user_id, session.db_session_id, flow_info["dst_ip"],
+                                      flow_info["dst_port"], flow_info["protocol"])
 
+            packet_size = len(ip_packet)
+            database.update_session_bytes(session.db_session_id, bytes_up=packet_size, bytes_down=0)
+            new_status = database.increment_usage(session.user_id, bytes_up=packet_size, bytes_down=0)
+
+            # TODO (لایه ۳): محدودیت سرعت (Token Bucket) دقیقاً همین‌جا، قبل از نوشتن در TUN، اعمال می‌شه
             tun_manager.write_packet(self.server_tun_fd, ip_packet)
 
+            if new_status == "exhausted":
+                self._notify_and_close(session, "quota_exceeded", "Data quota exceeded.")
+                return
+
     # -------------------------------------------------------------------
-    # رشتهٔ خواندن از TUN سرور و هدایت بسته به کلاینت مناسب (مسیر برگشتی)
+    # رشتهٔ خوندن از TUN سرور و هدایت بسته به کلاینت مناسب (مسیر برگشتی)
     # -------------------------------------------------------------------
     def _tun_reader_loop(self) -> None:
         """
-        بسته‌هایی که از اینترنت به سرور برمی‌گردند (پس از NAT توسط کرنل)،
+        بسته‌هایی که از اینترنت به سرور برمی‌گردن (پس از نت توسط کرنل)
         روی همین اینترفیس TUN سرور ظاهر می‌شوند. چون هر کلاینت یک آی‌پی
         مجازی یکتا دارد، آدرس مقصد بسته دقیقاً مشخص می‌کند این بسته باید
-        به کدام کلاینت برگردد (بخش ۴.۲: مدیریت صحیح ارتباطات).
+        به کدام کلاینت برگردد (۴.۲) این مسیر دانلود هم باید در آمار
+        مصرف کاربر لحاظ بشه ( ۲: Accounting).
         """
         while self.running:
-            ip_packet = tun_manager.read_packet(self.server_tun_fd, config.MTU)
-
-            flow_info = _parse_ip_header(ip_packet)
-            if flow_info is None:
-                continue
-
-            with self.sessions_lock:
-                session = self.sessions_by_ip.get(flow_info["dst_ip"])
-
-            if session is None:
-                continue  # مقصدی برای این بسته بین کلاینت‌های فعال پیدا نشد
-
             try:
-                protocol.send_ip_packet(session.sock, ip_packet)
-            except OSError:
-                pass  # کلاینت به‌تازگی قطع شده؛ ترد خودِ آن کلاینت مسئول پاک‌سازی است
+                ip_packet = tun_manager.read_packet(self.server_tun_fd, config.MTU)
 
-    # -------------------------------------------------------
-    # تنظیمات حیاتی سیستم‌عامل: IP Forwarding و NAT (بخش ۵.۲)
-    # -------------------------------------------------------
+                flow_info = _parse_ip_header(ip_packet)
+                if flow_info is None:
+                    continue
+
+                with self.sessions_lock:
+                    session = self.sessions_by_ip.get(flow_info["dst_ip"])
+
+                if session is None:
+                    continue  # مقصدی برای این بسته بین کلاینت‌های فعال پیدا نشد
+
+                packet_size = len(ip_packet)
+                database.update_session_bytes(session.db_session_id, bytes_up=0, bytes_down=packet_size)
+                new_status = database.increment_usage(session.user_id, bytes_up=0, bytes_down=packet_size)
+
+                try:
+                    protocol.send_ip_packet(session.sock, ip_packet)
+                except OSError:
+                    pass  # کلاینت به‌تازگی قطع شده؛ ترد خودِ آن کلاینت مسئول پاک‌سازی است
+
+                if new_status == "exhausted":
+                    self._notify_and_close(session, "quota_exceeded", "Data quota exceeded.")
+            except Exception as exc:
+                # این ترد پس‌زمینه بین همهٔ کلاینت‌ها مشترکه؛ یک خطای موقت
+                # (مثلاً قفل دیتابیس) نباید کل مسیر بازگشتی رو از کار بندازه
+                print(f"[!] Unexpected error in TUN reader loop: {exc}")
+
+    # -------------------------------------------------
+    # تنظیمات حیاتی سیستم‌عامل: IP Forwarding و NAT ( ۵.۲ فاز یک)
+    # -------------------------------------------------
     def _enable_ip_forwarding(self) -> None:
         """فعال‌سازی IP Forwarding در هستهٔ لینوکس - پیش‌نیاز NAT"""
         subprocess.run(["sysctl", "-w", "net.ipv4.ip_forward=1"], check=True,
@@ -284,13 +395,10 @@ class VPNServer:
     def _configure_nat(self) -> None:
         """
         فعال‌سازی خودکار NAT/Masquerade روی اینترفیس متصل به اینترنت سرور.
-        بدون این تنظیم، بسته‌های خارج‌شده از TUN هرگز به اینترنت نمی‌رسند
-        و تست بخش ۵.۲ داکیومنت (عبور از فیلترینگ) قطعاً fail می‌شود.
+        بدون این تنظیم، بسته‌های خارج‌شده از TUN هرگز به اینترنت نمی‌رسند.
         """
         _, internet_interface = routing.get_default_route()
 
-        # اول بررسی می‌کنیم قانون از قبل وجود ندارد (برای جلوگیری از تکراری‌شدن
-        # آن در صورت ری‌استارت مکرر سرور)
         already_exists = subprocess.run(
             ["iptables", "-t", "nat", "-C", "POSTROUTING", "-o", internet_interface, "-j", "MASQUERADE"],
             capture_output=True,
@@ -308,6 +416,9 @@ class VPNServer:
     # نقطهٔ ورود اصلی
     # -------------
     def run(self) -> None:
+        database.init_db()
+        print(f"[*] Database ready at '{config.DB_PATH}'")
+
         if TUN_MODE_SUPPORTED:
             server_tun_ip_cidr = f"{config.SERVER_TUN_IP}/{config.VPN_CIDR}"
             self.server_tun_fd = tun_manager.create_configured_tun(
