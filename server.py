@@ -14,6 +14,7 @@ import protocol
 import proxy_server
 import rate_limiter
 import routing
+import webapp
 
 
 try:
@@ -196,7 +197,7 @@ class VPNServer:
               f"| Online clients: {client_count}")
 
     # ------------------------------------------------------------
-    # ارسال پیام کنترلی + قط  اجباری سوکت (Kick دستی یا اتمام سهمیه)
+    # ارسال پیام کنترلی + قطع  اجباری سوکت (Kick دستی یا اتمام سهمیه)
     # ------------------------------------------------------------
     def _notify_and_close(self, session: ClientSession, msg_type: str, reason: str) -> None:
         """
@@ -474,6 +475,18 @@ class VPNServer:
     def run(self) -> None:
         database.init_db()
         print(f"[*] Database ready at '{config.DB_PATH}'")
+
+        # پنل وب (بخش‌های ۴ و ۵) روی یک ترد داخل همین پراسس اجرا می‌شه، نه
+        # سرویس جدا، دقیقاً چون Kick (بخش ۴.۳) و تغییر زنده‌ی نرخ باید به
+        # نمونهٔ همین self دسترسی مستقیم داشته باشن تا سوکت‌های زنده رو ببندن/آپدیت کنن
+        web_app = webapp.create_app(vpn_server=self)
+        threading.Thread(
+            target=lambda: web_app.run(host=config.WEB_HOST, port=config.WEB_PORT,
+                                        debug=False, use_reloader=False),
+            daemon=True,
+        ).start()
+        print(f"[*] Web panel listening on http://{config.WEB_HOST}:{config.WEB_PORT} "
+              f"(login: {config.DEFAULT_ADMIN_USERNAME} / change-this-password-after-first-login)")
 
         if TUN_MODE_SUPPORTED:
             server_tun_ip_cidr = f"{config.SERVER_TUN_IP}/{config.VPN_CIDR}"
