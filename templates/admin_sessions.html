@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+
+{% if not live %}
+<div class="flash flash-error">
+  This panel is running standalone (not launched from server.py), so Kick has no live socket to close — it will only be visible here once wired into the running VPN server.
+</div>
+{% endif %}
+
+<div class="table-wrap">
+  <div class="table-scroll">
+  <table>
+    <thead>
+      <tr>
+        <th>User</th>
+        <th>Mode</th>
+        <th>Virtual IP</th>
+        <th>Client Address</th>
+        <th>Started</th>
+        <th>Upload</th>
+        <th>Download</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in sessions %}
+      <tr>
+        <td>{{ s.username }}</td>
+        <td><span class="pill pill-user">{{ 'TUN' if s.mode == 'tun' else 'PROXY' }}</span></td>
+        <td class="mono dim">{{ s.virtual_ip or '—' }}</td>
+        <td class="mono dim">{{ s.client_addr or '—' }}</td>
+        <td class="dim">{{ s.start_time }}</td>
+        <td class="mono">{{ s.bytes_up | filesize }}</td>
+        <td class="mono">{{ s.bytes_down | filesize }}</td>
+        <td>
+          <form method="POST" action="{{ url_for('admin_kick_session', session_id=s.id) }}"
+                onsubmit="return confirm('Disconnect this session for {{ s.username }}?');">
+            <button type="submit" class="btn btn-danger btn-sm">Kick</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr class="empty-row"><td colspan="8">No clients are connected right now.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

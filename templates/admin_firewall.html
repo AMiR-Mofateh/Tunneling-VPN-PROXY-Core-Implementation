@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="two-col">
+  <div>
+    <div class="table-wrap">
+      <div class="table-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Scope</th>
+            <th>Destination IP</th>
+            <th>Port</th>
+            <th>Action</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rules %}
+          <tr>
+            <td>
+              {% if r.scope == 'global' %}<span class="pill pill-user">Global</span>
+              {% else %}<span class="pill pill-admin">{{ r.username or ('user #' ~ r.user_id) }}</span>{% endif %}
+            </td>
+            <td class="mono">{{ r.dest_ip or 'any' }}</td>
+            <td class="mono dim">{{ r.dest_port if r.dest_port is not none else 'any' }}</td>
+            <td>
+              {% if r.action == 'block' %}<span class="pill pill-blocked">Block</span>
+              {% else %}<span class="pill pill-active">Accept</span>{% endif %}
+            </td>
+            <td>
+              <form method="POST" action="{{ url_for('admin_delete_firewall_rule', rule_id=r.id) }}"
+                    onsubmit="return confirm('Delete this rule?');">
+                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr class="empty-row"><td colspan="5">No firewall rules defined — all traffic is currently allowed.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">Add rule</div>
+    <form method="POST" action="{{ url_for('admin_create_firewall_rule') }}" id="rule-form">
+      <div class="field">
+        <label for="scope">Scope</label>
+        <select id="scope" name="scope" onchange="document.getElementById('user-field').style.display = this.value === 'user' ? 'block' : 'none';">
+          <option value="global" selected>Global (whole network)</option>
+          <option value="user">One specific user</option>
+        </select>
+      </div>
+      <div class="field" id="user-field" style="display: none;">
+        <label for="user_id">User</label>
+        <select id="user_id" name="user_id">
+          {% for u in users %}<option value="{{ u.id }}">{{ u.username }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="dest_ip">Destination IP</label>
+        <input type="text" id="dest_ip" name="dest_ip" placeholder="e.g. 93.184.216.34 (leave blank = any)">
+      </div>
+      <div class="field">
+        <label for="dest_port">Destination port</label>
+        <input type="number" id="dest_port" name="dest_port" min="1" max="65535" placeholder="e.g. 443 (leave blank = any)">
+      </div>
+      <div class="field">
+        <label for="action">Action</label>
+        <select id="action" name="action">
+          <option value="block" selected>Block</option>
+          <option value="accept">Accept</option>
+        </select>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Add rule</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

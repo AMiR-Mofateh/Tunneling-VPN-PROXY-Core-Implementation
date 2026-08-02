@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+
+<div class="table-wrap">
+  <div class="table-scroll">
+  <table>
+    <thead>
+      <tr>
+        <th>Time</th>
+        <th>User</th>
+        <th>Destination</th>
+        <th>Domain</th>
+        <th>Port</th>
+        <th>Protocol</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for e in entries %}
+      <tr>
+        <td class="dim">{{ e.timestamp }}</td>
+        <td>{{ e.username }}</td>
+        <td class="mono">{{ e.dest_ip }}</td>
+        <td class="dim">{{ e.domain or '—' }}</td>
+        <td class="mono dim">{{ e.dest_port or '—' }}</td>
+        <td class="dim">{{ e.protocol or '—' }}</td>
+        <td>
+          {% if e.blocked %}<span class="pill pill-blocked">Blocked</span>
+          {% else %}<span class="pill pill-active">Allowed</span>{% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr class="empty-row"><td colspan="7">No traffic has been logged yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}
