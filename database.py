@@ -1,11 +1,23 @@
 """
+لایه دسترسی به داده (Data Access Layer)
+
 نکته درباره Concurrency:
-سرور VPN (چند ترد، یکی به‌ازای هر کلاینت) و پنل وب Flask (که خودش هم
-چندتردی کار می‌کنه) هم‌زمان به همین فایل دیتابیس دسترسی دارن. چون یک
-Connection از sqlite3 پیش‌فرض بین تردهای مختلف قابل اشتراک‌گذاری نیست،
-اینجا برای هر عملیات یک Connection کوتاه‌عمر جدید باز و بسته می‌شه
-(تابع _connect) و با فعال‌سازی WAL، خواندن‌های هم‌زمان نوشتن رو بلاک
-نمی‌کنن.
+سرور 
+VPN
+(چند ترد، یکی به‌ازای هر کلاینت) و پنل وب 
+Flask
+(که خودش هم چندتردی کار می‌کنه) هم‌زمان به همین فایل دیتابیس دسترسی دارن. چون یک
+Connection
+از 
+sqlite3
+پیش‌فرض بین تردهای مختلف قابل اشتراک‌گذاری نیست
+اینجا برای هر عملیات یک 
+Connection
+کوتاه‌عمر جدید باز و بسته می‌شه
+(تابع _connect) و با فعال‌سازی 
+WAL
+خواندن‌های هم‌زمان نوشتن رو بلاک
+نمی‌کنن
 
 قرارداد سهمیه: quota_total_bytes == 0 یعنی «بدون محدودیت» (برای ادمین).
 """
@@ -99,8 +111,11 @@ def _connect():
     conn = sqlite3.connect(config.DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    # WAL باعث می‌شه خواندن‌های هم‌زمان، نوشتن رو بلاک نکنن (تداخل کمتر
-    # بین ترد سرور VPN و ترد پنل وب روی یک فایل دیتابیس مشترک)
+    # WAL
+    # باعث می‌شه خواندن‌های هم‌زمان، نوشتن رو بلاک نکنن (تداخل کمتر
+    # بین ترد سرور 
+    # VPN
+    # و ترد پنل وب روی یک فایل دیتابیس مشترک)
     conn.execute("PRAGMA journal_mode = WAL")
     try:
         yield conn
@@ -110,7 +125,7 @@ def _connect():
 
 
 def init_db() -> None:
-    """ساخت جداول (در صورت نبود) و اضافه کردن کاربرهای پیش‌فرض. Idempotent است"""
+    """ساخت جداول (در صورت نبود) و تزریق کاربرهای پیش‌فرض"""
     with _connect() as conn:
         conn.executescript(_SCHEMA)
 
@@ -172,7 +187,9 @@ def _verify_password(password: str, password_hash: str, password_salt: str) -> b
 
 def create_user(username: str, password: str, role: str = "user",
                  quota_total_bytes: int = None, rate_limit_bps: int = None) -> int:
-    """ساخت کاربر جدید. در صورت تکراری بودن نام کاربری، sqlite3.IntegrityError raise می‌شه"""
+    """ساخت کاربر جدید، در صورت تکراری بودن نام کاربری، 
+    sqlite3.IntegrityError raise
+    می‌شه"""
     password_hash, password_salt = _hash_password(password)
     if quota_total_bytes is None:
         quota_total_bytes = config.DEFAULT_QUOTA_BYTES
@@ -207,11 +224,17 @@ def list_users():
 
 def verify_credentials(username: str, password: str):
     """
-    بررسی نام‌کاربری/رمزعبور (Authentication خالص). در صورت معتبر بودن
-    رکورد کاربر برمی‌گرده، وگرنه None.
-    توجه: بررسی سطح‌دسترسی (Authorization - بلاک/اتمام سهمیه) اینجا
+    بررسی نام‌کاربری/رمزعبور 
+    (Authentication خالص)
+    در صورت معتبر بودن
+    رکورد کاربر برمی‌گرده، وگرنه 
+    None
+    
+    بررسی سطح‌دسترسی 
+    (Authorization - بلاک/اتمام سهمیه)
+    اینجا
     انجام نمی‌شه؛ چون پیام خطای متفاوتی برای هرکدوم لازمه، اون تصمیم به
-    عهده‌ صدازننده (server.py) گذاشته شده
+    عهده server.py هست
     """
     user = get_user_by_username(username)
     if user is None:
@@ -226,6 +249,16 @@ def set_user_status(user_id: int, status: str) -> None:
         conn.execute("UPDATE users SET status = ? WHERE id = ?", (status, user_id))
 
 
+def set_password(user_id: int, new_password: str) -> None:
+    """تغییر رمز عبور یک کاربر - مثلاً برای عوض کردن رمز پیش‌فرض ادمین بعد از اولین ورود"""
+    password_hash, password_salt = _hash_password(new_password)
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?",
+            (password_hash, password_salt, user_id),
+        )
+
+
 def set_rate_limit(user_id: int, rate_limit_bps) -> None:
     """rate_limit_bps می‌تونه None باشه (یعنی نامحدود)"""
     with _connect() as conn:
@@ -234,10 +267,9 @@ def set_rate_limit(user_id: int, rate_limit_bps) -> None:
 
 def add_quota(user_id: int, extra_bytes: int) -> None:
     """
-    افزایش سهمیه کل کاربر
-    اگه کاربر قبلاً به
+    افزایش سهمیه کل کاربر ( ۵.۴: شبیه‌سازی خرید). اگه کاربر قبلاً به
     خاطر اتمام حجم exhausted شده بود و این افزایش کافیه، دوباره active می‌شه
-    تا بدون نیاز به تغییر تنظیمات کلاینت بتونه وصل بشه
+    تا بدون نیاز به تغییر تنظیمات کلاینت بتونه وصل بشه.
     """
     with _connect() as conn:
         conn.execute(
@@ -253,10 +285,12 @@ def add_quota(user_id: int, extra_bytes: int) -> None:
 
 def increment_usage(user_id: int, bytes_up: int, bytes_down: int) -> str:
     """
-    اضافه کردن حجم مصرفی به شمارنده‌ی کاربر (مجموع آپلود+دانلود).
-    اگه با این افزایش از سهمیه رد بشه، وضعیت کاربر exhausted می‌شه.
+    اضافه کردن حجم مصرفی به شمارنده‌ی کاربر (مجموع آپلود+دانلود ).
+    اگه با این افزایش از سهمیه رد بشه، وضعیت کاربر 
+    exhausted
+    می‌شه
     خروجی وضعیت به‌روز کاربر رو برمی‌گردونه تا server.py بلافاصله تصمیم
-    بگیره که اتصال رو قط  کنه یا نه.
+    بگیره که اتصال رو قطع  کنه یا نه.
     """
     with _connect() as conn:
         conn.execute(
@@ -307,7 +341,7 @@ def update_session_bytes(session_id: int, bytes_up: int, bytes_down: int) -> Non
 
 
 def list_active_sessions():
-    """برای صفحه‌ی «نشست‌های فعال» پنل ادمین (بخش ۴.۳)"""
+    """برای صفحه‌ی «نشست‌های فعال» پنل ادمین ( ۴.۳)"""
     with _connect() as conn:
         rows = conn.execute(
             """SELECT sessions.*, users.username FROM sessions
@@ -328,7 +362,7 @@ def list_sessions_for_user(user_id: int, limit: int = 50):
 
 
 # ============
-# تاریخچه ترافیک (Traffic Log) - بخش ۴.۱
+# تاریخچه ترافیک (Traffic Log) -  ۴.۱
 # ============
 
 def log_traffic(user_id: int, session_id, dest_ip: str, dest_port, protocol: str,
@@ -358,7 +392,7 @@ def list_traffic_log(user_id: int = None, limit: int = 200):
 
 
 # ============
-# قوانین فایروال (Firewall Rules) - بخش ۶
+# قوانین فایروال (Firewall Rules) -  ۶
 # ============
 
 def add_firewall_rule(scope: str, action: str, user_id: int = None,
@@ -389,7 +423,9 @@ def list_firewall_rules():
 
 
 def get_applicable_rules(user_id: int):
-    """قوانین قابل‌اعمال روی یک کلاینت خاص: قوانین global + قوانین اختصاصی همون کاربر"""
+    """قوانین قابل‌اعمال روی یک کلاینت خاص: قوانین 
+    global
+    + قوانین اختصاصی همون کاربر"""
     with _connect() as conn:
         rows = conn.execute(
             "SELECT * FROM firewall_rules WHERE scope = 'global' OR user_id = ? ORDER BY id",
@@ -399,14 +435,13 @@ def get_applicable_rules(user_id: int):
 
 
 # ============
-# درخواست افزایش سهمیه (Quota Requests) - بخش ۵.۴
+# درخواست افزایش سهمیه (Quota Requests) -  ۵.۴
 # ============
 
 def create_quota_request(user_id: int, requested_bytes: int) -> int:
-    """
-    خرید فقط یک شبیه‌سازیه: درخواست بلافاصله 
-    approve و به سهمیه اضافه می‌شه
-    """
+    """  خرید فقط یک شبیه‌سازیه: درخواست بلافاصله 
+    approve
+    و به سهمیه اضافه می‌شه"""
     with _connect() as conn:
         cursor = conn.execute(
             "INSERT INTO quota_requests (user_id, requested_bytes, status) VALUES (?, ?, 'approved')",
@@ -428,8 +463,10 @@ def list_quota_requests(user_id: int):
 
 
 if __name__ == "__main__":
-    # اجرای مستقیم این فایل (python3 database.py) فقط دیتابیس رو
-    # می‌سازه/آپدیت می‌کنه، بدون بالا آوردن سرور - برای تست دستی دیتابیس 
+    # اجرای مستقیم این فایل 
+    # (python3 database.py)
+    # فقط دیتابیس رو  می‌سازه 
+    # بدون بالا آوردن سرور - برای تست دستی دیتابیس 
     init_db()
     print(f"[DB] Database ready at '{config.DB_PATH}'")
     print(f"[DB] Users: {[u['username'] + ':' + u['role'] for u in list_users()]}")
