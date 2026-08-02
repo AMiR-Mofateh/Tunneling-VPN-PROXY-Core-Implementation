@@ -46,7 +46,7 @@ def _read_greeting(reader: protocol.FrameStreamReader) -> None:
 def _read_connect_request(reader: protocol.FrameStreamReader) -> tuple:
     """مرحلهٔ دوم: درخواست 
     CONNECT
-     خروجی: (host, port, is_domain)"""
+    خروجی: (host, port, is_domain)"""
     version, cmd, _reserved, address_type = reader.read_exactly(4)
 
     if version != _SOCKS_VERSION:
@@ -215,7 +215,7 @@ def handle_proxy_session(session) -> None:
         domain = host if is_domain else None
         database.log_traffic(session.user_id, session.db_session_id, resolved_ip, port, "TCP", domain=domain)
 
-        # اگر برنامه بلافاصله بعد از 
+         # اگر برنامه بلافاصله بعد از 
         # CONNECT
         # (پیش از دریافت پاسخ ما) داده فرستاده باشد
         leftover = reader.take_buffered_extra()
