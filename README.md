@@ -2,7 +2,7 @@
 
 # 🛡️ Secure VPN & Proxy Tunnel
 
-### 🔐 A from-scratch, userspace VPN & SOCKS5 proxy — built directly on raw TCP sockets and Linux `TUN`, with zero third-party VPN libraries.
+### 🔐 A from-scratch, userspace VPN & SOCKS5 proxy — built directly on raw TCP sockets and Linux `TUN`, with zero third-party VPN libraries — now with a full AAA/quota/firewall control plane and a live web dashboard.
 
 <br/>
 
@@ -10,12 +10,25 @@
 [![Platform](https://img.shields.io/badge/Platform-Linux%20(Ubuntu)-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](#)
 [![Network](https://img.shields.io/badge/Network-TUN%20%7C%20SOCKS5-2496ED?style=for-the-badge&logo=wireshark&logoColor=white)](#)
 [![Security](https://img.shields.io/badge/Encryption-End--to--End-6f42c1?style=for-the-badge&logo=letsencrypt&logoColor=white)](#)
+[![Auth](https://img.shields.io/badge/Auth-JWT-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white)](#)
+[![Flask](https://img.shields.io/badge/Web%20Panel-Flask-000000?style=for-the-badge&logo=flask&logoColor=white)](#)
+[![SQLite](https://img.shields.io/badge/Database-SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](#)
 [![Status](https://img.shields.io/badge/Status-Tested%20%26%20Verified-2ea043?style=for-the-badge&logo=checkmarx&logoColor=white)](#)
 
 <br/>
 
+🔐 **AAA** &nbsp;·&nbsp; 🚦 **Rate Limiting** &nbsp;·&nbsp; 📊 **Quotas** &nbsp;·&nbsp; 🧱 **Firewall** &nbsp;·&nbsp; 🔍 **DNS Sniffing** &nbsp;·&nbsp; 🖥️ **Admin Dashboard** &nbsp;·&nbsp; 👤 **User Portal**
+
+<br/>
+
 **No OpenVPN. No WireGuard. No IPsec. Just raw sockets, `TUN`, and hand-rolled encryption —
-built entirely in userspace from the ground up.**
+built entirely in userspace from the ground up — plus a real Authentication/Authorization/
+Accounting layer, per-user quotas and rate limits, a dynamic firewall, and a web dashboard
+to run the whole thing like an actual service instead of a one-off script.**
+
+<br/>
+
+<sub>2,495 lines of Python across 15 files · 7 web-panel pages · 0 third-party VPN libraries</sub>
 
 </div>
 
@@ -25,7 +38,14 @@ built entirely in userspace from the ground up.**
 
 This project implements a **Secure Tunneling Service** — the same core idea behind commercial VPNs — completely from scratch in Python, with **no pre-built VPN frameworks or protocols** allowed. Every layer was implemented manually: raw `TCP` socket programming, custom message framing over the TCP byte stream, `TUN` virtual interface management, End-to-End encryption, and server-side `NAT`/routing.
 
-It runs in two distinct modes, both built on top of the Linux `TUN` virtual network interface and raw sockets:
+The project is split into two halves:
+
+| Layer | What it is |
+|---|---|
+| 🧵 **Data Plane** (Phase 1) | The tunnel itself — TUN mode and SOCKS5 proxy mode, raw sockets, custom framing, encryption, NAT |
+| 🧭 **Control Plane** (Phase 2) | Everything that turns the tunnel into an actual *service* — authentication against a real database, per-user quotas and speed limits, a live firewall, and a web dashboard for both admins and end users |
+
+It runs in two distinct tunneling modes, both built on top of the Linux `TUN` virtual network interface and raw sockets:
 
 | Mode | What it does |
 |---|---|
@@ -36,9 +56,9 @@ It runs in two distinct modes, both built on top of the Linux `TUN` virtual netw
 
 ---
 
-## 🚫 Built With Zero Shortcuts
+## 🚫 Built With Zero Shortcuts (Data Plane)
 
-Per the project constraints, **no ready-made VPN tools, protocols, or OS-level VPN configs were used anywhere in this implementation.** Specifically excluded:
+Per the project constraints, **no ready-made VPN tools, protocols, or OS-level VPN configs were used anywhere in the tunnel itself.** Specifically excluded:
 
 | ❌ Not used | ✅ Used instead |
 |---|---|
@@ -46,22 +66,36 @@ Per the project constraints, **no ready-made VPN tools, protocols, or OS-level V
 | OS VPN configs / services | Manually managed `TUN` interface (userspace) |
 | Any pre-built tunneling library | Custom encryption + custom packet framing |
 
-Everything — tunnel creation, data transfer, packet management, encryption, and NAT — runs as **userspace code written for this project**, on top of nothing but the standard `socket` and `TUN`/`TAP` kernel interfaces.
+Everything on the tunnel path — connection setup, data transfer, packet management, encryption, and NAT — runs as **userspace code written for this project**, on top of nothing but the standard `socket` and `TUN`/`TAP` kernel interfaces.
+
+The **control plane** (Phase 2 — the web dashboard, the database, the auth tokens) is a different kind of problem: it's a management layer *around* the tunnel, not the tunnel's data path itself, so it's built on ordinary, well-understood tools — `Flask` for the web app, `SQLite` for storage, `PyJWT` for session tokens — the same way a real product would, rather than reinventing a web framework for no reason.
 
 ---
 
 ## ✨ Features
 
+**Data plane (tunnel):**
 - **🔌 TUN Mode** — Creates a virtual `tun0` interface on both ends and transparently forwards every IP packet between client and server.
 - **🧦 SOCKS5 Proxy Mode** — Implements the SOCKS5 protocol locally (`127.0.0.1:1080`) so any SOCKS-aware app can tunnel through the server, DNS included.
 - **🔐 Encapsulated & Encrypted Transport** — All application-layer traffic (HTTP, DNS, ICMP, etc.) is wrapped inside a single encrypted TCP stream between client and server, so nothing leaks in plaintext on the wire.
 - **🔁 Automatic IP Forwarding & NAT** — The server auto-configures `iptables` MASQUERADE rules and enables kernel IP forwarding so the client gets real internet access through it.
-- **👥 Multi-Client Ready** — The server authenticates clients, hands out virtual IPs from a private pool (`10.8.0.0/24`), and tracks connected sessions live.
+
+**Control plane (service):**
+- **🔑 Real AAA** — Authentication, Authorization and Accounting against a SQLite-backed user database (PBKDF2-HMAC-SHA256 password hashing), not a hardcoded credentials dict.
+- **🚦 Per-User Rate Limiting** — A token-bucket limiter applied independently to upload and download, live-adjustable from the admin panel with immediate effect on already-connected clients.
+- **📈 Quota Management** — Real-time usage accounting, automatic disconnect + account lock on exhaustion, and a self-service "request more quota" flow (simulated purchase, auto-approved).
+- **🧱 Dynamic Firewall** — Block/accept rules by destination IP/port, global or scoped to one user, enforced on every packet before it ever reaches the internet, editable live from the web panel.
+- **🔍 Passive Domain Detection** — SOCKS5 mode gets destination domains for free from the CONNECT request; TUN mode reconstructs them by passively parsing DNS responses flowing back through the tunnel.
+- **🖥️ Live Web Dashboard** — Active sessions with one-click force-disconnect, full traffic history, user management (create/block/quota/rate-limit/password reset), and firewall rule management.
+- **👤 Self-Service User Portal** — Any user can log in, see their own usage/quota/status, request more quota, and change their own password.
+- **👥 Multi-Client Ready** — The server authenticates clients, hands out virtual IPs from a private pool (`10.8.0.0/24`), and tracks connected sessions live — across both TUN and Proxy mode.
 - **📊 Live Session Logging** — Real-time server-side logs for every client connect/disconnect and every proxied destination.
 
 ---
 
 ## 🧠 How It Works (Architecture)
+
+**Data plane** — the tunnel itself:
 
 ```
 ┌──────────────────┐        Encrypted TCP Tunnel        ┌────────────────────┐
@@ -76,12 +110,34 @@ Everything — tunnel creation, data transfer, packet management, encryption, an
                                                            🌐 Real Internet
 ```
 
-1. The **server** brings up a `tun0` interface, enables IP forwarding, and sets up NAT so anything arriving on `tun0` can reach the real internet and come back.
-2. The **client** connects over a TCP control/data channel, authenticates, and receives a virtual IP from the server's pool.
+**Control plane** — everything runs as one process, one database:
+
+```
+┌───────────────────────────────────────────────────────────────┐
+│                  server.py  (single process)                  │
+│                                                               │
+│   VPN Tunnel Core  ────────────►  AAA · Quota · Rate-Limit    │
+│   (TUN + SOCKS5)                  Firewall · DNS sniffing     │
+│         │                                   │                 │
+│         ▼                                   ▼                 │
+│              vpn_service.db  (SQLite)                         │
+│         ▲                                   ▲                 │
+│         │                                   │                 │
+│         └───────────  Flask Web Panel  :8080 ─────────────────┤
+│                  Admin Dashboard · User Portal                │
+└──────────────────────────────┬────────────────────────────────┘
+                               │  http://<server-ip>:8080
+                               ▼
+                     Admin / User (any browser)
+```
+
+1. The **server** brings up a `tun0` interface, enables IP forwarding, sets up NAT, initializes the SQLite database, and starts the Flask web panel in a background thread — all in the same process, so the panel can act on live sessions directly (e.g. force-disconnecting one).
+2. The **client** connects over a TCP control/data channel, authenticates against the real user database (not a hardcoded list), and receives a virtual IP from the server's pool — rejected immediately if blocked or out of quota.
 3. Depending on the mode:
    - **TUN mode** — the client also brings up its own `tun0` and rewrites its routing table so the OS sends traffic through the tunnel instead of the physical NIC.
    - **Proxy mode** — the client instead exposes a local SOCKS5 listener; only apps explicitly pointed at `127.0.0.1:1080` go through the tunnel.
-4. Every packet/request is encapsulated and sent over the single encrypted TCP connection to the server, which unwraps it, forwards it out to the internet, and relays the response back the same way.
+4. Every packet/request is encapsulated and sent over the single encrypted TCP connection to the server, which checks it against the firewall, applies the rate limiter, forwards it out to the internet, and relays the response back the same way — while accounting usage against the user's quota in real time.
+5. An admin (or the user themself) can watch and steer all of this live from a browser, at any point — no need to touch the terminal running the tunnel.
 
 ---
 
@@ -90,6 +146,7 @@ Everything — tunnel creation, data transfer, packet management, encryption, an
 - Linux (tested on **Ubuntu**) — needed for `TUN`/`TAP`, `iproute2`, and `iptables` support.
 - **`root` privileges** — required to create TUN interfaces and modify routing tables.
 - **Python 3.x**
+- For the control plane only: `flask` and `pyjwt` (`pip install -r requirements.txt`) — the tunnel itself (`client.py`) needs nothing beyond the standard library.
 
 ---
 
@@ -98,10 +155,11 @@ Everything — tunnel creation, data transfer, packet management, encryption, an
 ### 1. On the server
 
 ```bash
+sudo pip3 install -r requirements.txt --break-system-packages   # one-time, control plane deps
 sudo python3 server.py
 ```
 
-This brings up `tun0`, enables IP forwarding, configures NAT, and starts listening for client connections.
+This brings up `tun0`, enables IP forwarding, configures NAT, initializes the SQLite database (seeding a default `admin` account), and starts listening for client connections **and** the web panel on port `8080`.
 
 ### 2. On the client — pick a mode
 
@@ -119,6 +177,16 @@ Then point any SOCKS5-aware app at `127.0.0.1:1080`, e.g.:
 curl --socks5 127.0.0.1:1080 https://example.com
 ```
 
+### 3. Open the web panel
+
+From any browser on the same network as the server:
+
+```
+http://<server-ip>:8080
+```
+
+Default login: `admin` / `ChangeMeAdmin123` — change it from the panel after the first login.
+
 ---
 
 ## 🔒 Transport Layer & Security Design
@@ -129,6 +197,7 @@ Since `TCP` is a **byte stream** with no built-in message boundaries, the protoc
 - ✂️ **Message boundary detection** — start/end of each logical packet is tracked explicitly, preventing multiple packets from blurring together in the stream.
 - 🧩 **Partial-read handling** — the receiver correctly reassembles messages even when TCP delivers them in fragments across multiple `recv()` calls.
 - 🔐 **End-to-End Encryption** — every packet is encrypted by the client *before* it touches the socket, and only decrypted by the server on the other end (and vice-versa for responses). Raw, unencrypted application data is **never** placed directly on the wire.
+- 🏷️ **Frame typing** — every encrypted frame carries a one-byte tag (`CONTROL` vs `DATA`) so authentication messages, admin actions (like a forced disconnect), and quota notices can never be confused with an actual tunneled packet, even mid-session.
 
 ## 🖥️ Server Responsibilities
 
@@ -136,8 +205,12 @@ Beyond just forwarding packets, the server actively manages the whole tunnel lif
 
 - 👥 **Live client monitoring** — tracks how many clients are connected in real time, updating on every connect/disconnect.
 - 🗂️ **Port mapping table** — maintains a table of active connections (source port, destination port, owning client) so responses are routed back to the correct client without collisions.
-- 🔑 **Client authentication** — validates each client before granting it a virtual IP and tunnel access.
+- 🔑 **Client authentication** — validates each client against the SQLite user database before granting it a virtual IP and tunnel access, and rejects blocked or quota-exhausted accounts.
 - 🌐 **NAT / Masquerading** — rewrites outgoing packets to use the server's own IP before sending them to their real destination, then reverses the process for the return trip.
+- 🚦 **Rate limiting & quota enforcement** — every packet is checked against the user's token bucket and remaining quota before it's forwarded.
+- 🧱 **Firewall enforcement** — every packet's destination is checked against live firewall rules before it leaves the server.
+
+---
 
 ---
 
@@ -227,6 +300,40 @@ Despite a full webpage loading in the client's browser, capturing on the physica
 
 ---
 
+### 🔐 Test 3 — Control Plane: AAA, Live Rate Limiting & Admin Actions
+
+**Goal:** prove the control plane isn't cosmetic — wrong credentials are genuinely rejected, a per-user speed cap genuinely throttles real throughput, and an action taken in the browser genuinely reaches an already-running client with no restart.
+
+**① Authentication: wrong password rejected, correct password accepted**
+
+The client is launched with a wrong password first — the server logs the rejection (`Authentication failed for user 'student'`) and the client exits immediately with `Error: Authentication failed: invalid_credentials`. The exact same client, run again with the correct password, connects normally and is assigned `10.8.0.2`.
+
+![Server and client side-by-side: a rejected login attempt followed by a successful one](images/aaa_auth_test.png)
+
+**② The tunnel itself, end-to-end**
+
+With the tunnel established, `ping -c 4 8.8.8.8` comes back 4/4 (0% loss) and `curl -I https://digikala.com` completes a full HTTPS request through the tunnel with a real server response.
+
+![ping and curl succeeding through the established tunnel](images/tunnel_ping_curl_success.png)
+
+**③ Rate limit set live from the panel — and it's real, not decorative**
+
+From the Users page, `student`'s rate limit is set to `20 KB/s`. The server's access log (left) shows the exact requests landing — `POST /admin/users/create` (creating a `test` account), then `POST /admin/users/2/rate-limit` — while the client (right), mid-download of a real file from `ir.archive.ubuntu.com`, caps out around `13 KB/s` average: in the same neighborhood as the `20 KB/s` ceiling just set (some variance from TCP ramp-up and the token bucket's burst allowance is expected — the point is it's genuinely throttled, not unlimited).
+
+![Server access log showing the admin's requests landing, alongside a client download visibly throttled](images/rate_limit_test.png)
+
+![Users page confirming the change: 3 accounts, a "Rate limit saved" banner, student capped at 20 KB/s](images/users_live_ratelimit.png)
+
+**④ Traffic log capturing real background noise, not just the request you made**
+
+Browsing to `digikala.com` doesn't just log that one destination — the traffic log also captures every NTP time-sync and DNS query the OS made along the way, each correctly tagged with protocol and, where resolvable, domain.
+
+![Traffic log showing NTP, DNS, and HTTPS traffic all correctly captured](images/traffic_log_ntp_dns.png)
+
+✅ **Result:** authentication genuinely gates access, the rate limiter measurably throttles real throughput, and admin actions taken in a browser reach an already-running client with no restart required.
+
+---
+
 ## 📋 Summary of Evidence
 
 | Test | What was proven | Verified via |
@@ -234,6 +341,11 @@ Despite a full webpage loading in the client's browser, capturing on the physica
 | Full-Tunnel Mode | All OS traffic (ICMP) routed via `tun0` through the server | Client ping success + server `tcpdump` + Wireshark |
 | SOCKS5 Proxy Mode | Selective app-level traffic proxied & logged correctly | Firefox browsing + server logs + Wireshark |
 | Traffic Confidentiality | No plaintext HTTP/DNS/ICMP visible on the physical network in either mode | Wireshark capture on Host-Only adapter, filtered to server IP |
+| AAA | Wrong credentials rejected instantly; correct credentials succeed and get a virtual IP | Test 3, step ① — side-by-side reject/accept screenshot |
+| Rate Limiting | A configured per-user speed cap measurably throttles a real download | Test 3, step ③ — live `curl` throughput vs. configured limit |
+| Live Admin Actions | A change made in the browser (rate limit) is confirmed server-side and reflected instantly, no restart | Test 3, step ③ — access log + panel confirmation |
+| Quota | Account auto-locks on exhaustion; self-service purchase reopens it with no client-side change | Portal quota request + reconnect test |
+| Firewall | A blocked destination times out immediately; removing the rule restores it instantly | `ping`/`curl` to a rule'd destination, before/after |
 
 ---
 
@@ -241,16 +353,38 @@ Despite a full webpage loading in the client's browser, capturing on the physica
 
 ```
 .
-├── server.py       # VPN/Proxy server — TUN setup, IP forwarding, NAT, SOCKS5 handling, client auth
-├── client.py       # VPN/Proxy client — TUN mode & SOCKS5 proxy mode
-└── images/         # Screenshots referenced in this README
+├── server.py              # VPN/Proxy server — TUN setup, IP forwarding, NAT, AAA, accounting, control-message handling
+├── client.py               # VPN/Proxy client — TUN mode & SOCKS5 proxy mode, control-message handling
+├── protocol.py              # Length-prefixed, encrypted, typed (CONTROL/DATA) framing over TCP
+├── cipher.py                 # Full-byte-range Caesar cipher
+├── config.py                  # All tunable settings — network, DB, quota, rate limit, JWT, web panel
+├── routing.py                  # Client-side routing table manipulation for Full-Tunnel mode
+├── tun_manager.py                # Linux TUN interface creation via ioctl (Linux-only, guarded import)
+├── proxy_server.py                # Server-side SOCKS5 handling, firewall + accounting per proxied connection
+├── proxy_client.py                  # Client-side local SOCKS5 listener
+│
+├── database.py                       # SQLite data-access layer — users, sessions, traffic log, firewall rules, quota requests
+├── rate_limiter.py                     # Token-bucket rate limiter (blocking + non-blocking variants)
+├── firewall.py                          # Firewall rule matching engine
+├── dns_sniffer.py                        # Passive DNS response parsing for domain detection in TUN mode
+│
+├── webapp.py                              # Flask app — every admin/portal route
+├── webapp_auth.py                          # JWT-based session auth for the web panel
+├── requirements.txt                         # flask, pyjwt
+├── static/style.css                          # Web panel design system
+├── templates/                                 # Web panel HTML (login, admin pages, user portal)
+│
+└── images/                                     # Screenshots referenced in this README
 ```
 
 ---
 
 ## 🗺️ Roadmap / Ideas
 
-- [ ] Configurable server port & client credentials via `.env`/config file
+- [x] ~~Configurable server port & client credentials via `.env`/config file~~ → SQLite-backed user accounts + `config.py`
+- [x] ~~Multi-client session tracking~~ → full AAA + live admin dashboard
+- [ ] Man-in-the-Middle attack demonstration (plaintext HTTP vs. HTTPS)
+- [ ] Advanced firewall rules (domain filtering, application-layer protocol filtering)
 - [ ] UDP support alongside TCP tunneling
 - [ ] Optional compression before encryption
 - [ ] systemd service files for persistent server deployment
@@ -259,7 +393,7 @@ Despite a full webpage loading in the client's browser, capturing on the physica
 
 ## 📄 License
 
-This project was built for educational purposes as part of a networking/security coursework submission — every network and security layer implemented from scratch, with no VPN frameworks involved. Feel free to fork and extend it.
+This project was built for educational purposes as part of a networking/security coursework submission — every network and security layer implemented from scratch, with no VPN frameworks involved; the control-plane web panel uses standard, well-known tools (Flask, SQLite, JWT) the way a real service would. Feel free to fork and extend it.
 
 ---
 
@@ -271,6 +405,6 @@ This project was built for educational purposes as part of a networking/security
 
 <br/>
 
-Made with 🐍 Python, 🔧 raw sockets, and way too much `tcpdump`
+Made with 🐍 Python, 🔧 raw sockets, 🗄️ SQLite, and way too much `tcpdump`
 
 </div>
