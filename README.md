@@ -13,6 +13,7 @@
 [![Auth](https://img.shields.io/badge/Auth-JWT-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white)](#)
 [![Flask](https://img.shields.io/badge/Web%20Panel-Flask-000000?style=for-the-badge&logo=flask&logoColor=white)](#)
 [![SQLite](https://img.shields.io/badge/Database-SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](#)
+[![Tests](https://img.shields.io/badge/Tests-161%20passing-2ea043?style=for-the-badge&logo=pytest&logoColor=white)](#-testing)
 [![Status](https://img.shields.io/badge/Status-Tested%20%26%20Verified-2ea043?style=for-the-badge&logo=checkmarx&logoColor=white)](#)
 
 <br/>
@@ -28,7 +29,7 @@ to run the whole thing like an actual service instead of a one-off script.**
 
 <br/>
 
-<sub>2,495 lines of Python across 15 files · 7 web-panel pages · 0 third-party VPN libraries</sub>
+<sub>2,495 lines of Python across 15 files · 7 web-panel pages · 161 automated tests · 0 third-party VPN libraries</sub>
 
 </div>
 
@@ -84,7 +85,7 @@ The **control plane** (Phase 2 — the web dashboard, the database, the auth tok
 - **🔑 Real AAA** — Authentication, Authorization and Accounting against a SQLite-backed user database (PBKDF2-HMAC-SHA256 password hashing), not a hardcoded credentials dict.
 - **🚦 Per-User Rate Limiting** — A token-bucket limiter applied independently to upload and download, live-adjustable from the admin panel with immediate effect on already-connected clients.
 - **📈 Quota Management** — Real-time usage accounting, automatic disconnect + account lock on exhaustion, and a self-service "request more quota" flow (simulated purchase, auto-approved).
-- **🧱 Dynamic Firewall** — Block/accept rules by destination IP/port, global or scoped to one user, enforced on every packet before it ever reaches the internet, editable live from the web panel.
+- **🧱 Dynamic Firewall** — Block/accept rules by destination IP/port, global or scoped to one user, enforced on every packet before it ever leaves the server, editable live from the web panel.
 - **🔍 Passive Domain Detection** — SOCKS5 mode gets destination domains for free from the CONNECT request; TUN mode reconstructs them by passively parsing DNS responses flowing back through the tunnel.
 - **🖥️ Live Web Dashboard** — Active sessions with one-click force-disconnect, full traffic history, user management (create/block/quota/rate-limit/password reset), and firewall rule management.
 - **👤 Self-Service User Portal** — Any user can log in, see their own usage/quota/status, request more quota, and change their own password.
@@ -186,6 +187,37 @@ http://<server-ip>:8080
 ```
 
 Default login: `admin` / `ChangeMeAdmin123` — change it from the panel after the first login.
+
+---
+
+## 🧪 Testing
+
+The project ships with **161 automated tests** (`pytest`) covering every
+module whose logic doesn't strictly require `root` / a real Linux `TUN`
+device / real `iptables` — i.e. everything *except* the literal act of
+touching the kernel network stack, which is verified manually instead
+(see [Proof of Work](#-proof-of-work--testing--verification) above).
+
+```bash
+pip install -r requirements.txt --break-system-packages
+pip install -r requirements-dev.txt --break-system-packages
+pytest
+```
+
+| Layer | Covered by |
+|---|---|
+| Framing / encryption (`protocol.py`, `cipher.py`) | Real connected sockets (`socket.socketpair()`), no mocking — partial-read reassembly, frame typing, control-vs-data disambiguation |
+| SOCKS5 handshake (`proxy_server.py`, `proxy_client.py`) | Byte-for-byte RFC 1928 handshake tests, full relay end-to-end with a fake upstream |
+| AAA / accounting (`database.py`) | Real SQLite against a throwaway temp file per test — password hashing/salting, quota exhaustion, SQL-injection resistance |
+| Firewall (`firewall.py`) | Wildcard matching, user-scope-overrides-global priority, default-accept |
+| DNS sniffing (`dns_sniffer.py`) | Hand-built raw DNS packets, including RFC 1035 name-compression pointers |
+| Rate limiting (`rate_limiter.py`) | Token-bucket math against a fake clock (deterministic, no real `sleep`) |
+| Server core (`server.py`) | `VirtualIPPool` (incl. a concurrent-thread race-condition check), connection table, IP-header parsing, session lifecycle, live rate-limit updates, `_authenticate` |
+| Web panel (`webapp.py`, `webapp_auth.py`) | Every route via Flask's test client — cookie flags, role-based access control, stale-JWT-vs-fresh-DB-state |
+| `TUN`/routing (`tun_manager.py`, `routing.py`) | `ioctl`/`ifreq` struct layout and `ip`/`iptables` command sequencing, with the actual system calls mocked out |
+
+See [`tests/README.md`](tests/README.md) for the full breakdown and the
+reasoning behind what's deliberately left to manual VM testing.
 
 ---
 
@@ -346,6 +378,7 @@ Browsing to `digikala.com` doesn't just log that one destination — the traffic
 | Live Admin Actions | A change made in the browser (rate limit) is confirmed server-side and reflected instantly, no restart | Test 3, step ③ — access log + panel confirmation |
 | Quota | Account auto-locks on exhaustion; self-service purchase reopens it with no client-side change | Portal quota request + reconnect test |
 | Firewall | A blocked destination times out immediately; removing the rule restores it instantly | `ping`/`curl` to a rule'd destination, before/after |
+| Automated logic tests | Every framing/AAA/firewall/rate-limit/SOCKS5/web-panel code path holds up under 161 automated tests, incl. concurrency & SQL-injection checks | `pytest` — see [Testing](#-testing) above |
 
 ---
 
@@ -371,10 +404,27 @@ Browsing to `digikala.com` doesn't just log that one destination — the traffic
 ├── webapp.py                              # Flask app — every admin/portal route
 ├── webapp_auth.py                          # JWT-based session auth for the web panel
 ├── requirements.txt                         # flask, pyjwt
-├── static/style.css                          # Web panel design system
-├── templates/                                 # Web panel HTML (login, admin pages, user portal)
+├── requirements-dev.txt                      # pytest (test-only, kept separate from runtime deps)
+├── pytest.ini                                 # pytest config — run `pytest` from repo root
+├── static/style.css                            # Web panel design system
+├── templates/                                   # Web panel HTML (login, admin pages, user portal)
 │
-└── images/                                     # Screenshots referenced in this README
+├── tests/                                        # 161 automated tests — see tests/README.md
+│   ├── conftest.py                                 # shared fixtures (fresh temp DB, connected socket pairs)
+│   ├── test_cipher.py
+│   ├── test_protocol.py
+│   ├── test_rate_limiter.py
+│   ├── test_database.py
+│   ├── test_firewall.py
+│   ├── test_dns_sniffer.py
+│   ├── test_server_core.py
+│   ├── test_proxy_server.py
+│   ├── test_proxy_client.py
+│   ├── test_tun_manager.py
+│   ├── test_routing.py
+│   └── test_webapp.py
+│
+└── images/                                         # Screenshots referenced in this README
 ```
 
 ---
@@ -383,11 +433,13 @@ Browsing to `digikala.com` doesn't just log that one destination — the traffic
 
 - [x] ~~Configurable server port & client credentials via `.env`/config file~~ → SQLite-backed user accounts + `config.py`
 - [x] ~~Multi-client session tracking~~ → full AAA + live admin dashboard
+- [x] ~~Automated test suite~~ → 161 `pytest` tests across every non-root-dependent module
 - [ ] Man-in-the-Middle attack demonstration (plaintext HTTP vs. HTTPS)
 - [ ] Advanced firewall rules (domain filtering, application-layer protocol filtering)
 - [ ] UDP support alongside TCP tunneling
 - [ ] Optional compression before encryption
 - [ ] systemd service files for persistent server deployment
+- [ ] CSRF token on web-panel forms (currently relying on `SameSite=Lax` + `HttpOnly` cookies only)
 
 ---
 
