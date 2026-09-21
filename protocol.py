@@ -3,15 +3,12 @@ import socket
 import struct
 import cipher
 
-# اندازه پیشوند طول پیام: ۴ بایت -> عدد صحیح بدون علامت Big-Endian
+
 _LENGTH_PREFIX_SIZE = 4
 
-# نوع فریم: اولین بایت هر پی لود رمزگشایی‌شده
-# فاز ۲ (بخش ۲) خواسته: نوع پیام باید تو هدر  مشخص باشه تا پیام‌های
-# کنترلی (احراز هویت، Kick، اتمام سهمیه، ...) با جریان بسته‌های داده
-# (IP packet در TUN mode یا بایت رله‌شده در Proxy mode) قاطی نشن.
-_FRAME_TYPE_CONTROL = 0x01   # پیام کنترلی JSON
-_FRAME_TYPE_DATA = 0x02      # داده خام
+
+_FRAME_TYPE_CONTROL = 0x01
+_FRAME_TYPE_DATA = 0x02
 
 
 class ProtocolError(Exception):
@@ -36,14 +33,10 @@ class ControlMessage(ProtocolError):
         self.message = message
 
 
-# ---------------------------------------------------------
-# توابع پایه: ارسال و دریافت داده‌های فریم شده و رمزنگاری‌شده
-# ---------------------------------------------------------
-
 def _recv_exact(sock: socket.socket, num_bytes: int) -> bytes:
     """
-    از سوکت دقیقا انداره نام بایت  (بایت) میخونه 
-    حتی اگه داده تو چند تا بسته تی سی پی اومده باشه 
+    از سوکت دقیقا انداره نام بایت  (بایت) میخونه
+    حتی اگه داده تو چند تا بسته تی سی پی اومده باشه
     چون (risv) میتونه کمتر از مقدار درخواستی برگردونه
     """
     buffer = bytearray()
@@ -96,10 +89,6 @@ def _decode_json(payload: bytes) -> dict:
         raise ProtocolError(f"Invalid control message received.: {exc}") from exc
 
 
-# ------------------------------------------------------------------
-# سطح بالا: داده خام (بسته IP در TUN mode، بایت رله‌شده در Proxy mode)
-# ------------------------------------------------------------------
-
 def send_frame(sock: socket.socket, data: bytes) -> None:
     """ارسال یک بلوک بایت دلخواه (نوع DATA) از طریق تونل امن"""
     _send_typed(sock, _FRAME_TYPE_DATA, data)
@@ -121,7 +110,6 @@ def recv_frame(sock: socket.socket) -> bytes:
     raise ProtocolError(f"Unknown frame type received: {frame_type}")
 
 
-# نام‌های اختصاصی‌تر برای خوانایی بهتر در کد TUN mode (دقیقاً همان تابع عمومی)
 send_ip_packet = send_frame
 recv_ip_packet = recv_frame
 
@@ -147,10 +135,6 @@ class FrameStreamReader:
         self._buffer.clear()
         return extra
 
-
-# ---------------------------------------------------------------------------
-# سطح بالا: پیام‌های کنترلی با فرمت جیسون (احراز هویت، Kick، اتمام سهمیه، ...)
-# ---------------------------------------------------------------------------
 
 def send_json(sock: socket.socket, message: dict) -> None:
     """ارسال یک پیام کنترلی به‌صورت JSON (نوع CONTROL)، از همان کانال امن"""

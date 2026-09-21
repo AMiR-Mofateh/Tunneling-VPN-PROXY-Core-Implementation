@@ -76,13 +76,10 @@ code, .mono { font-family: var(--font-mono); }
 
 ::selection { background: rgba(45, 212, 245, 0.25); color: #fff; }
 
-/*  اسکرول‌بار نازک با رنگ نئونی خفیف  */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: var(--bg); }
 ::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 8px; border: 2px solid var(--bg); }
 ::-webkit-scrollbar-thumb:hover { background: var(--violet); }
-
-/*  چیدمان کلی: سایدبار + محتوا  */
 
 .shell { display: flex; min-height: 100vh; }
 
@@ -152,8 +149,6 @@ code, .mono { font-family: var(--font-mono); }
   .user-chip .dot { animation: none; }
 }
 
-/*  محتوای اصلی  */
-
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
 .topbar {
@@ -163,7 +158,6 @@ code, .mono { font-family: var(--font-mono); }
 .topbar h1 { font-size: 21px; }
 .topbar .subtitle { color: var(--text-dim); font-size: 13px; }
 
-/* عنصر امضادار: خط پالسِ در حال حرکت، نمایانگر جریان داده در تونل */
 .pulse-line {
   height: 2px;
   margin: 16px 0 0;
@@ -182,8 +176,6 @@ code, .mono { font-family: var(--font-mono); }
 }
 
 .content { padding: 24px 32px 48px; }
-
-/*  کارت‌ها و آمار کلیدی  */
 
 .card {
   background: var(--surface);
@@ -233,8 +225,6 @@ code, .mono { font-family: var(--font-mono); }
 .progress-fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--cyan), var(--violet)); }
 .progress-fill.warn { background: linear-gradient(90deg, var(--amber), var(--red)); }
 
-/*  جدول‌ها  */
-
 .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .table-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
@@ -251,8 +241,6 @@ tbody tr { transition: background 0.12s ease; }
 tbody tr:hover { background: rgba(45, 212, 245, 0.045); }
 td.dim, span.dim { color: var(--text-dim); }
 .empty-row td { text-align: center; color: var(--text-faint); padding: 32px 16px; }
-
-/*  نشان‌های وضعیت  */
 
 .pill {
   display: inline-flex; align-items: center; gap: 5px;
@@ -271,8 +259,6 @@ td.dim, span.dim { color: var(--text-dim); }
 .pill-admin::before { background: var(--violet); box-shadow: 0 0 6px var(--violet); }
 .pill-user { background: var(--surface-3); color: var(--text-dim); }
 .pill-user::before { background: var(--text-dim); }
-
-/*  فرم‌ها  */
 
 label { display: block; font-size: 12.5px; color: var(--text-dim); margin-bottom: 6px; }
 
@@ -299,8 +285,6 @@ input:focus, select:focus {
 
 .checkbox-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-dim); }
 .checkbox-row input { width: auto; }
-
-/*  دکمه‌ها  */
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -338,13 +322,9 @@ input:focus, select:focus {
 .cell-stack { display: flex; flex-direction: column; gap: 2px; }
 .cell-stack .main-value { font-size: 13px; }
 
-/*  پیام‌های فلش  */
-
 .flash { padding: 11px 16px; border-radius: var(--radius-sm); font-size: 13px; margin-bottom: 16px; border: 1px solid transparent; }
 .flash-success { background: rgba(60, 230, 122, 0.1); color: var(--green); border-color: rgba(60, 230, 122, 0.25); }
 .flash-error { background: rgba(245, 69, 92, 0.1); color: var(--red); border-color: rgba(245, 69, 92, 0.25); }
-
-/*  صفحه‌ی ورود  */
 
 .login-shell {
   min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
@@ -373,8 +353,6 @@ input:focus, select:focus {
 .login-title { font-family: var(--font-display); font-size: 19px; font-weight: 700; }
 .login-sub { font-size: 12.5px; color: var(--text-dim); margin-top: 4px; }
 
-/*  کارت راهنما/فرم داخل صفحه  */
-
 .section { margin-bottom: 28px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
 .section-head h2 { font-size: 15px; }
@@ -382,8 +360,6 @@ input:focus, select:focus {
 
 .two-col { display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; align-items: start; }
 @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
-
-/*  موبایل  */
 
 @media (max-width: 760px) {
   .shell { flex-direction: column; }
@@ -397,7 +373,6 @@ input:focus, select:focus {
   .topbar, .content { padding-left: 16px; padding-right: 16px; }
 }
 
-/*  دسترسی‌پذیری: فوکوس همیشه قابل‌مشاهده  */
 a:focus-visible, button:focus-visible, .btn:focus-visible, .nav-item:focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 2px;

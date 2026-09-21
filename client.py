@@ -9,8 +9,7 @@ import protocol
 import proxy_client
 import routing
 
-# مشابه server.py: ایمپورت tun_manager عمداً conditional است، چون
-# Proxy mode به آن نیازی نداره و باید حتی روی ویندوز هم قابل اجرا باشد
+
 try:
     import tun_manager
     TUN_MODE_SUPPORTED = True
@@ -32,7 +31,7 @@ class TunModeClient:
         self._original_gateway = None
         self._original_interface = None
 
-    # -------------------------------------------------------------------
+
     def connect_and_authenticate(self) -> None:
         """اتصال TCP به سرور و انجام مرحلهٔ احراز هویت"""
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -49,10 +48,10 @@ class TunModeClient:
             raise PermissionError(f"Authentication failed: {reason}")
 
         self.assigned_ip = response["assigned_ip"]
-        self.sock.settimeout(None)  # از اینجا به بعد یک اتصال بلندمدت تونل است
+        self.sock.settimeout(None)
         print(f"[*] Authentication successful - Assigned IP: {self.assigned_ip}")
 
-    # -------------------------------------------------------------------
+
     def setup_tunnel_interface(self) -> None:
         """ساخت و پیکربندی رابط TUN با آی‌پیِ دریافتی از سرور"""
         ip_with_cidr = f"{self.assigned_ip}/{config.VPN_CIDR}"
@@ -64,7 +63,7 @@ class TunModeClient:
             config.SERVER_IP, config.TUN_NAME
         )
 
-    # -------------------------------------------------------------------
+
     def _handle_control_message(self, message: dict) -> None:
         """
         پیام‌های کنترلی که سرور ممکنه وسط یک تونل فعال بفرسته (فاز ۲):
@@ -80,7 +79,7 @@ class TunModeClient:
         else:
             print(f"[!] Unexpected control message from server: {message}")
 
-    # -------------------------------------------------------------------
+
     def run_forwarding_loop(self) -> None:
         """حلقهٔ اصلی: انتقال دوطرفهٔ بسته‌ها بین رابط TUN و سوکت TCP"""
         print("[*] Tunnel established - Waiting for traffic... (Ctrl+C to exit)")
@@ -89,11 +88,11 @@ class TunModeClient:
 
             for ready_fd in readable:
                 if ready_fd == self.tun_fd:
-                    # ترافیک از سیستم‌عامل کاربر آمده؛ باید رمزگذاری و به سرور ارسال بشع
+
                     ip_packet = tun_manager.read_packet(self.tun_fd, config.MTU)
                     protocol.send_ip_packet(self.sock, ip_packet)
                 else:
-                    # پاسخ از سرور آمده؛ باید رمزگشایی و به سیستم‌عامل تحویل داده شه
+
                     try:
                         ip_packet = protocol.recv_ip_packet(self.sock)
                     except protocol.ControlMessage as exc:
@@ -101,7 +100,7 @@ class TunModeClient:
                         return
                     tun_manager.write_packet(self.tun_fd, ip_packet)
 
-    # -------------------------------------------------------------------
+
     def cleanup(self) -> None:
         """بازگرداندن سیستم به حالت قبل از اجرای کلاینت"""
         print("\n[*] Disconnecting and cleaning up settings...")
@@ -113,7 +112,7 @@ class TunModeClient:
             self.sock.close()
         print("[*] Client completely stopped.")
 
-    # -------------------------------------------------------------------
+
     def start(self) -> None:
         try:
             self.connect_and_authenticate()

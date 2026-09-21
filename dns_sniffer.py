@@ -1,48 +1,48 @@
 """
-تشخیص دامنه از روی ترافیک 
+تشخیص دامنه از روی ترافیک
 DNS
 عبوری
-     ۴.۱  فاز ۲ 
+     ۴.۱  فاز ۲
 (فقط برای TUN mode)
 
-چرا این ماژول لازمه: تو 
+چرا این ماژول لازمه: تو
 Proxy mode
 دامنه‌ی مقصد رایگان به‌دست میاد، چون
-خودِ پروتکل 
+خودِ پروتکل
 SOCKS5
-تو پیام 
+تو پیام
 CONNECT
-دامنه رو می‌فرسته. اما تو 
+دامنه رو می‌فرسته. اما تو
 TUN mode
-سرور فقط بسته‌های 
+سرور فقط بسته‌های
 IP
-خام می‌بینه - مقصد یک اتصال 
+خام می‌بینه - مقصد یک اتصال
 HTTPS
 فقط یک آیپی هست
 (مثلاً 93.184.216.34)، نه "example.com".
 
-راه‌حل: قبل از هر اتصال معمولاً یک پرس‌وجوی 
+راه‌حل: قبل از هر اتصال معمولاً یک پرس‌وجوی
 DNS
-برای 
+برای
 resolve
-کردن همون دامنه از تونل رد می‌شه. اگه پاسخ‌های 
+کردن همون دامنه از تونل رد می‌شه. اگه پاسخ‌های
 DNS
 (که از پورت 53 میان و از مسیر
-برگشتی/دانلود در 
+برگشتی/دانلود در
 server.py
 عبور می‌کنن) رو پسیو گوش بدیم و جفت‌های
 (IP -> دامنه)
-رو تو یک کش نگه داریم، وقتی چند لحظه بعد یک 
+رو تو یک کش نگه داریم، وقتی چند لحظه بعد یک
 Flow
-جدید به همون 
+جدید به همون
 IP
 دیده بشه، می‌تونیم دامنه‌ش رو از کش پیدا کنیم
 
 
-محدودیت شناخته‌شده: اگه کلاینت از 
+محدودیت شناخته‌شده: اگه کلاینت از
 DNS-over-HTTPS
 استفاده کنه، یا جواب
-از قبل تو کش سیستم‌عاملش باشه، این تونل اصلاً پرس‌وجوی 
+از قبل تو کش سیستم‌عاملش باشه، این تونل اصلاً پرس‌وجوی
 DNS
 رو نمی‌بینه و
 دامنه ناشناخته می‌مونه (فقط آیپی لاگ می‌شه - هیچ‌وقت باعث خطا نمی‌شه).
@@ -54,20 +54,18 @@ import threading
 import time
 
 _DNS_PORT = 53
-_CACHE_TTL_SECONDS = 300  # فقط باید بین لحظه‌ی 
-                          # resolve
-                          # و لحظه‌ی اتصال رو پوشش بده
+_CACHE_TTL_SECONDS = 300
 
 
 class DomainCache:
-    """کش 
+    """کش
     IP -> دامنه،
-    پر شده از روی پاسخ‌های 
+    پر شده از روی پاسخ‌های
     DNS
     دیده‌شده روی مسیر دانلود Thread-safe"""
 
     def __init__(self):
-        self._entries = {}  # ip -> (domain, expires_at)
+        self._entries = {}
         self._lock = threading.Lock()
 
     def observe_dns_response(self, ip_packet: bytes, flow_info: dict) -> None:
@@ -88,11 +86,11 @@ class DomainCache:
                 self._entries[ip] = (domain, time.monotonic() + _CACHE_TTL_SECONDS)
 
     def lookup(self, ip: str):
-        """دامنه‌ی متناظر این 
+        """دامنه‌ی متناظر این
         IP
-        اگه اخیراً از روی 
+        اگه اخیراً از روی
         DNS
-        دیده شده باشه، وگرنه 
+        دیده شده باشه، وگرنه
         None"""
         with self._lock:
             entry = self._entries.get(ip)
@@ -105,12 +103,8 @@ class DomainCache:
             return domain
 
 
-# ---------------------------------------------------------
-# پارس کردن خام پروتکل DNS (RFC 1035) - فقط رکوردهای نوع A
-# ---------------------------------------------------------
-
 def _extract_udp_payload(ip_packet: bytes, header_length: int):
-    payload_start = header_length + 8  # هدر UDP همیشه دقیقاً ۸ بایته
+    payload_start = header_length + 8
     if len(ip_packet) < payload_start:
         return None
     return ip_packet[payload_start:]
@@ -118,16 +112,16 @@ def _extract_udp_payload(ip_packet: bytes, header_length: int):
 
 def _decode_name(packet: bytes, offset: int) -> tuple:
     """
-    خواندن یک نام دامنه از یک پیام 
+    خواندن یک نام دامنه از یک پیام
     DNS
-    با پشتیبانی از 
+    با پشتیبانی از
     Compression
     خروجی: (domain_name, آفست بلافاصله بعد از این فیلد در پیام اصلی)
     """
     labels = []
     jumped = False
     offset_after_field = offset
-    visited_pointers = set()  # جلوگیری از حلقه‌ی بی‌نهایت در برابر پیام بد
+    visited_pointers = set()
 
     while True:
         if offset >= len(packet):
@@ -139,7 +133,7 @@ def _decode_name(packet: bytes, offset: int) -> tuple:
                 offset_after_field = offset + 1
             break
 
-        if (length & 0xC0) == 0xC0:  # دو بیت بالا ست شده یعنی Pointer
+        if (length & 0xC0) == 0xC0:
             if offset + 1 >= len(packet):
                 break
             pointer = ((length & 0x3F) << 8) | packet[offset + 1]
@@ -161,20 +155,20 @@ def _decode_name(packet: bytes, offset: int) -> tuple:
 
 def _parse_dns_answers(payload: bytes) -> list:
     """
-    اگه 
+    اگه
     payload
-    یک پاسخ 
+    یک پاسخ
     DNS
-    معتبر باشه، لیستی از 
+    معتبر باشه، لیستی از
     (دامنه, IP)
     که تو
-    رکوردهای نوع 
+    رکوردهای نوع
     A
-    پیدا شده رو برمی‌گردونه. هیچ‌وقت 
+    پیدا شده رو برمی‌گردونه. هیچ‌وقت
     Exception raise نمیکنه
     - یک بستهٔ بدفرمت یا غیر -
     DNS
-    فقط لیست خالی می‌ده، چون این تابع رو سرور روی مسیر داغِ هر بستهٔ 
+    فقط لیست خالی می‌ده، چون این تابع رو سرور روی مسیر داغِ هر بستهٔ
     UDP صدا می‌زنه.
     """
     try:
@@ -193,7 +187,7 @@ def _parse_dns_answers(payload: bytes) -> list:
         offset = 12
         for _ in range(qdcount):
             _, offset = _decode_name(payload, offset)
-            offset += 4  # QTYPE (2 بایت) + QCLASS (2 بایت)
+            offset += 4
 
         results = []
         for _ in range(ancount):
@@ -204,7 +198,7 @@ def _parse_dns_answers(payload: bytes) -> list:
             offset += 10
             if offset + rdlength > len(payload):
                 break
-            if record_type == 1 and rdlength == 4:  # نوع A: آدرس IPv4
+            if record_type == 1 and rdlength == 4:
                 ip = socket.inet_ntoa(payload[offset:offset + 4])
                 results.append((_name, ip))
             offset += rdlength

@@ -43,8 +43,8 @@ def _relay_tunnel_to_local(tunnel_sock: socket.socket, local_sock: socket.socket
             chunk = protocol.recv_frame(tunnel_sock)
             local_sock.sendall(chunk)
     except protocol.ControlMessage as exc:
-        # سرور وسط این اتصال یک پیام کنترلی فرستاده (مثلاً اتمام سهمیه)؛
-        # همین یک اتصال SOCKS5 باید ببنده، دقیقاً مثل هر قط  دیگه‌ای
+
+
         reason = exc.message.get("reason", "")
         print(f"[Proxy][!] Server sent a control message ({exc.message.get('type')}): {reason}")
     except (protocol.ProtocolError, OSError):

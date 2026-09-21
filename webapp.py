@@ -18,12 +18,9 @@ def _format_bytes(num_bytes) -> str:
 
 def create_app(vpn_server=None) -> Flask:
     app = Flask(__name__)
-    app.secret_key = config.JWT_SECRET_KEY  # برای امضای کوکی session که flash() ازش استفاده می‌کنه
+    app.secret_key = config.JWT_SECRET_KEY
     app.jinja_env.filters["filesize"] = _format_bytes
 
-    # -----------------------
-    # احراز هویت -  ۵.۱ و ۵.۲
-    # -----------------------
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -61,9 +58,6 @@ def create_app(vpn_server=None) -> Flask:
             return redirect(url_for("login"))
         return redirect(url_for("admin_sessions" if user["role"] == "admin" else "portal"))
 
-    # --------------
-    # پنل ادمین -  ۴
-    # --------------
 
     @app.route("/admin/sessions")
     @webapp_auth.admin_required
@@ -200,9 +194,6 @@ def create_app(vpn_server=None) -> Flask:
         flash("Rule deleted.", "success")
         return redirect(url_for("admin_firewall"))
 
-    # -----------------
-    # پورتال کاربر -  ۵
-    # -----------------
 
     @app.route("/portal")
     @webapp_auth.login_required

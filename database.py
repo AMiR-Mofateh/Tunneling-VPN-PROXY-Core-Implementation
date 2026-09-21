@@ -2,19 +2,19 @@
 لایه دسترسی به داده (Data Access Layer)
 
 نکته درباره Concurrency:
-سرور 
+سرور
 VPN
-(چند ترد، یکی به‌ازای هر کلاینت) و پنل وب 
+(چند ترد، یکی به‌ازای هر کلاینت) و پنل وب
 Flask
 (که خودش هم چندتردی کار می‌کنه) هم‌زمان به همین فایل دیتابیس دسترسی دارن. چون یک
 Connection
-از 
+از
 sqlite3
 پیش‌فرض بین تردهای مختلف قابل اشتراک‌گذاری نیست
-اینجا برای هر عملیات یک 
+اینجا برای هر عملیات یک
 Connection
 کوتاه‌عمر جدید باز و بسته می‌شه
-(تابع _connect) و با فعال‌سازی 
+(تابع _connect) و با فعال‌سازی
 WAL
 خواندن‌های هم‌زمان نوشتن رو بلاک
 نمی‌کنن
@@ -30,10 +30,6 @@ import sqlite3
 
 import config
 
-
-# ==============================
-# اتصال به دیتابیس و ساخت اسکیما
-# ==============================
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -111,11 +107,8 @@ def _connect():
     conn = sqlite3.connect(config.DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    # WAL
-    # باعث می‌شه خواندن‌های هم‌زمان، نوشتن رو بلاک نکنن (تداخل کمتر
-    # بین ترد سرور 
-    # VPN
-    # و ترد پنل وب روی یک فایل دیتابیس مشترک)
+
+
     conn.execute("PRAGMA journal_mode = WAL")
     try:
         yield conn
@@ -139,7 +132,7 @@ def _seed_default_users() -> None:
             config.DEFAULT_ADMIN_USERNAME,
             config.DEFAULT_ADMIN_PASSWORD,
             role="admin",
-            quota_total_bytes=0,  #  یعنی بدون محدودیت حجمی
+            quota_total_bytes=0,
             rate_limit_bps=None,
         )
         print(f"[DB] Default admin user created: '{config.DEFAULT_ADMIN_USERNAME}' "
@@ -155,10 +148,6 @@ def _seed_default_users() -> None:
         )
         print(f"[DB] Default user account created: '{config.CLIENT_USERNAME}'")
 
-
-# =========================
-# هش کردن و بررسی رمز عبور
-# =========================
 
 _PBKDF2_ITERATIONS = 200_000
 
@@ -177,17 +166,13 @@ def _hash_password(password: str, salt_hex: str = None) -> tuple:
 
 def _verify_password(password: str, password_hash: str, password_salt: str) -> bool:
     candidate_hash, _ = _hash_password(password, password_salt)
-    # hmac.compare_digest به‌جای == : جلوی Timing Attack روی مقایسه هش رو می‌گیره
+
     return hmac.compare_digest(candidate_hash, password_hash)
 
 
-# ============
-# کاربران (Users)
-# ============
-
 def create_user(username: str, password: str, role: str = "user",
                  quota_total_bytes: int = None, rate_limit_bps: int = None) -> int:
-    """ساخت کاربر جدید، در صورت تکراری بودن نام کاربری، 
+    """ساخت کاربر جدید، در صورت تکراری بودن نام کاربری،
     sqlite3.IntegrityError raise
     می‌شه"""
     password_hash, password_salt = _hash_password(password)
@@ -224,13 +209,13 @@ def list_users():
 
 def verify_credentials(username: str, password: str):
     """
-    بررسی نام‌کاربری/رمزعبور 
+    بررسی نام‌کاربری/رمزعبور
     (Authentication خالص)
     در صورت معتبر بودن
-    رکورد کاربر برمی‌گرده، وگرنه 
+    رکورد کاربر برمی‌گرده، وگرنه
     None
-    
-    بررسی سطح‌دسترسی 
+
+    بررسی سطح‌دسترسی
     (Authorization - بلاک/اتمام سهمیه)
     اینجا
     انجام نمی‌شه؛ چون پیام خطای متفاوتی برای هرکدوم لازمه، اون تصمیم به
@@ -286,7 +271,7 @@ def add_quota(user_id: int, extra_bytes: int) -> None:
 def increment_usage(user_id: int, bytes_up: int, bytes_down: int) -> str:
     """
     اضافه کردن حجم مصرفی به شمارنده‌ی کاربر (مجموع آپلود+دانلود ).
-    اگه با این افزایش از سهمیه رد بشه، وضعیت کاربر 
+    اگه با این افزایش از سهمیه رد بشه، وضعیت کاربر
     exhausted
     می‌شه
     خروجی وضعیت به‌روز کاربر رو برمی‌گردونه تا server.py بلافاصله تصمیم
@@ -309,10 +294,6 @@ def increment_usage(user_id: int, bytes_up: int, bytes_down: int) -> str:
             return "exhausted"
         return row["status"]
 
-
-# ============
-# نشست‌ها (Sessions)
-# ============
 
 def create_session(user_id: int, mode: str, client_addr: str, virtual_ip: str = None) -> int:
     with _connect() as conn:
@@ -361,10 +342,6 @@ def list_sessions_for_user(user_id: int, limit: int = 50):
         return [dict(row) for row in rows]
 
 
-# ============
-# تاریخچه ترافیک (Traffic Log) -  ۴.۱
-# ============
-
 def log_traffic(user_id: int, session_id, dest_ip: str, dest_port, protocol: str,
                  domain: str = None, blocked: bool = False) -> None:
     with _connect() as conn:
@@ -390,10 +367,6 @@ def list_traffic_log(user_id: int = None, limit: int = 200):
         rows = conn.execute(query, params).fetchall()
         return [dict(row) for row in rows]
 
-
-# ============
-# قوانین فایروال (Firewall Rules) -  ۶
-# ============
 
 def add_firewall_rule(scope: str, action: str, user_id: int = None,
                        dest_ip: str = None, dest_port: int = None) -> int:
@@ -423,7 +396,7 @@ def list_firewall_rules():
 
 
 def get_applicable_rules(user_id: int):
-    """قوانین قابل‌اعمال روی یک کلاینت خاص: قوانین 
+    """قوانین قابل‌اعمال روی یک کلاینت خاص: قوانین
     global
     + قوانین اختصاصی همون کاربر"""
     with _connect() as conn:
@@ -434,12 +407,8 @@ def get_applicable_rules(user_id: int):
         return [dict(row) for row in rows]
 
 
-# ============
-# درخواست افزایش سهمیه (Quota Requests) -  ۵.۴
-# ============
-
 def create_quota_request(user_id: int, requested_bytes: int) -> int:
-    """  خرید فقط یک شبیه‌سازیه: درخواست بلافاصله 
+    """  خرید فقط یک شبیه‌سازیه: درخواست بلافاصله
     approve
     و به سهمیه اضافه می‌شه"""
     with _connect() as conn:
@@ -463,10 +432,8 @@ def list_quota_requests(user_id: int):
 
 
 if __name__ == "__main__":
-    # اجرای مستقیم این فایل 
-    # (python3 database.py)
-    # فقط دیتابیس رو  می‌سازه 
-    # بدون بالا آوردن سرور - برای تست دستی دیتابیس 
+
+
     init_db()
     print(f"[DB] Database ready at '{config.DB_PATH}'")
     print(f"[DB] Users: {[u['username'] + ':' + u['role'] for u in list_users()]}")

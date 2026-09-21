@@ -12,21 +12,19 @@ if platform.system() != "Linux":
         "Proxy mode has no such restriction and works on any OS."
     )
 
-# این ایمپورت عمداً بعد از بررسی پلتفرم قرار گرفته: fcntl فقط روی
-# لینوکس/یونیکس وجود دارد و اگر بالاتر از این خط اجرا نشویم (یعنی روی
-# ویندوز باشیم)، اصلاً به این خط نمی‌رسیم.
+
 import fcntl
 
 _TUNSETIFF = 0x400454CA
-_IFF_TUN = 0x0001     
-_IFF_NO_PI = 0x1000   
+_IFF_TUN = 0x0001
+_IFF_NO_PI = 0x1000
 _TUN_DEVICE_PATH = "/dev/net/tun"
 
 
 def create_tun_device(interface_name: str) -> int:
     """ساخت و ثبت اینترفیس TUN"""
     tun_fd = os.open(_TUN_DEVICE_PATH, os.O_RDWR)
-    # ساخت ساختار ifreq مطابق استاندارد لینوکس: ۱۶ بایت نام رابط + ۲ بایت پرچم‌ها
+
     interface_request = struct.pack("16sH", interface_name.encode("utf-8"), _IFF_TUN | _IFF_NO_PI)
     fcntl.ioctl(tun_fd, _TUNSETIFF, interface_request)
 
