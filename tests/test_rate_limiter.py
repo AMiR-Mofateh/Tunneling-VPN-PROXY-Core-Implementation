@@ -116,3 +116,45 @@ def test_create_limiter_returns_unlimited_for_falsy_rates(rate):
 def test_create_limiter_returns_token_bucket_for_positive_rate():
     limiter = rate_limiter.create_limiter(1000)
     assert isinstance(limiter, rate_limiter.TokenBucket)
+
+
+class TestV2LiveRateSwitching:
+    """v2: سطل باید بتونه وسط نشست بین «محدود» و «نامحدود» جابه‌جا بشه."""
+
+    def test_switching_limited_bucket_to_unlimited_does_not_crash(self, fake_clock):
+        bucket = rate_limiter.TokenBucket(rate_bps=1000)
+        bucket.consume_or_drop(1000)
+        bucket.update_rate(None)  # v1: TypeError: float(None)
+        assert bucket.unlimited is True
+        assert bucket.consume_or_drop(10 ** 9) is True
+
+    def test_zero_also_means_unlimited(self, fake_clock):
+        bucket = rate_limiter.TokenBucket(rate_bps=1000)
+        bucket.update_rate(0)
+        assert bucket.rate_bps is None
+
+    def test_unlimited_bucket_can_become_limited_live(self, fake_clock):
+        bucket = rate_limiter.create_limiter(None)
+        bucket.update_rate(1000)  # v1: silently ignored
+        assert bucket.rate_bps == 1000
+        assert bucket.consume_or_drop(1000) is True
+        assert bucket.consume_or_drop(1) is False
+
+    def test_request_larger_than_capacity_is_admitted_with_debt(self, fake_clock):
+        """v1: consume() با amount > capacity برای همیشه منتظر می‌موند."""
+        bucket = rate_limiter.TokenBucket(rate_bps=1000)
+        assert bucket.consume_or_drop(5000) is True   # full bucket -> admitted, 4000 B of debt
+        assert bucket.consume_or_drop(1) is False
+        fake_clock.advance(4.5)                         # debt not yet repaid
+        assert bucket.consume_or_drop(1000) is False
+        fake_clock.advance(0.5)                         # 5 s * 1000 B/s = 5000 B -> back to full
+        assert bucket.consume_or_drop(1000) is True
+
+    def test_blocking_consume_of_oversized_chunk_terminates(self, monkeypatch):
+        clock = FakeClock()
+        monkeypatch.setattr(rate_limiter.time, "monotonic", clock)
+        monkeypatch.setattr(rate_limiter.time, "sleep", clock.advance)
+        bucket = rate_limiter.TokenBucket(rate_bps=1000)
+        bucket.consume(1000)
+        bucket.consume(16384)  # bigger than the whole bucket
+        assert clock.now >= 1.0 - 1e-6
