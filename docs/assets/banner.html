@@ -1,0 +1,264 @@
+<!doctype html>
+<!--
+  Source of images/v2/banner.png (the README header).
+  Rendered by:  python tools/screenshots.py --only banner
+  Uses the panel's own self-hosted fonts and colours; no network access needed.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aurora VPN banner</title>
+<style>
+  @font-face { font-family: "Inter"; src: url("../../static/fonts/inter-latin-var.woff2") format("woff2"); font-weight: 400 700; }
+  @font-face { font-family: "Space Grotesk"; src: url("../../static/fonts/space-grotesk-latin-var.woff2") format("woff2"); font-weight: 500 700; }
+  @font-face { font-family: "JetBrains Mono"; src: url("../../static/fonts/jetbrains-mono-latin-var.woff2") format("woff2"); font-weight: 400 700; }
+
+  :root {
+    --a1: #22e4ff;
+    --a2: #7c5cff;
+    --a3: #ff3dc8;
+    --text: #eaf0ff;
+    --text-2: #a9b3d1;
+    --text-3: #6d7898;
+  }
+
+  html, body { margin: 0; background: #02040a; }
+
+  .banner {
+    position: relative;
+    width: 1600px;
+    height: 500px;
+    overflow: hidden;
+    font-family: "Inter", system-ui, sans-serif;
+    color: var(--text);
+    background:
+      radial-gradient(900px 420px at 12% -18%, rgba(34, 228, 255, .20), transparent 62%),
+      radial-gradient(760px 520px at 92% 118%, rgba(255, 61, 200, .22), transparent 60%),
+      radial-gradient(760px 420px at 66% 46%, rgba(124, 92, 255, .20), transparent 62%),
+      #02040a;
+  }
+
+  .dots {
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(150, 172, 255, .16) 1px, transparent 1px);
+    background-size: 22px 22px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, rgba(0, 0, 0, .55) 45%, transparent 75%);
+  }
+
+  .ribbon {
+    position: absolute;
+    left: -10%;
+    width: 120%;
+    height: 120px;
+    filter: blur(38px);
+    opacity: .55;
+    transform: rotate(-8deg);
+  }
+  .ribbon.r1 { top: 6px; background: linear-gradient(90deg, transparent, rgba(34, 228, 255, .55), rgba(124, 92, 255, .45), transparent 70%); }
+  .ribbon.r2 { top: 360px; background: linear-gradient(90deg, transparent 30%, rgba(124, 92, 255, .35), rgba(255, 61, 200, .5), transparent); }
+
+  canvas {
+    position: absolute;
+    right: 0;
+    top: 0;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, .55) 18%, #000 34%);
+    mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, .55) 18%, #000 34%);
+  }
+
+  .content { position: absolute; left: 84px; top: 70px; width: 900px; }
+
+  .brand { display: flex; align-items: center; gap: 18px; }
+  .brand img { width: 64px; height: 64px; filter: drop-shadow(0 12px 28px rgba(124, 92, 255, .6)); }
+  .kicker {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 15px;
+    letter-spacing: .34em;
+    text-transform: uppercase;
+    color: var(--text-2);
+  }
+  .kicker b { color: var(--text); font-weight: 600; }
+
+  h1 {
+    margin: 26px 0 8px;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 112px;
+    font-weight: 700;
+    line-height: .92;
+    letter-spacing: -.035em;
+    background: linear-gradient(115deg, var(--a1), var(--a2) 52%, var(--a3));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 10px 40px rgba(124, 92, 255, .35));
+  }
+
+  .tagline { font-size: 26px; font-weight: 600; color: var(--text); letter-spacing: -.01em; }
+  .subline { margin-top: 6px; font-family: "JetBrains Mono", monospace; font-size: 16px; color: var(--text-2); }
+  .subline em { font-style: normal; color: var(--text-3); padding: 0 6px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; max-width: 860px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(150, 172, 255, .22);
+    background: rgba(12, 18, 36, .66);
+    font-family: "JetBrains Mono", monospace;
+    font-size: 14.5px;
+    color: var(--text);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, .05) inset;
+  }
+  .chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--a1)); box-shadow: 0 0 12px var(--c, var(--a1)); }
+
+  .pill {
+    position: absolute;
+    right: 56px;
+    top: 44px;
+    padding: 10px 18px;
+    border-radius: 999px;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 15px;
+    color: var(--text);
+    background: linear-gradient(#070b18, #070b18) padding-box,
+                linear-gradient(115deg, var(--a1), var(--a2), var(--a3)) border-box;
+    border: 1.5px solid transparent;
+    box-shadow: 0 0 30px rgba(124, 92, 255, .35);
+  }
+  .pill b { color: #34f5a2; font-weight: 600; }
+
+</style>
+</head>
+<body>
+<div class="banner" id="banner">
+  <div class="ribbon r1"></div>
+  <div class="ribbon r2"></div>
+  <div class="dots"></div>
+  <canvas id="tunnel" width="900" height="500"></canvas>
+
+  <div class="content">
+    <div class="brand">
+      <img src="../../static/img/favicon.svg" alt="">
+      <div class="kicker"><b>Secure Tunneling Core</b> &nbsp;·&nbsp; pure Python</div>
+    </div>
+    <h1>Aurora VPN</h1>
+    <div class="tagline">From-scratch userspace VPN &amp; multiplexed SOCKS5 proxy</div>
+    <div class="subline">raw sockets<em>·</em>Linux TUN<em>·</em>zero VPN libraries<em>·</em>live web control plane</div>
+    <div class="chips">
+      <span class="chip"><i style="--c:#34f5a2"></i>AEAD · DH-2048 · PSK</span>
+      <span class="chip"><i></i>Multiplexed streams</span>
+      <span class="chip"><i style="--c:#ff3dc8"></i>Heartbeat + RTT</span>
+      <span class="chip"><i style="--c:#7c5cff"></i>Fragmentation</span>
+      <span class="chip"><i style="--c:#ffb547"></i>Load balancing</span>
+      <span class="chip"><i style="--c:#5ab8ff"></i>Live control panel</span>
+    </div>
+  </div>
+
+  <div class="pill">v2.0.0 · “Aurora” &nbsp;<b>●</b></div>
+</div>
+
+<script>
+  // Deterministic "wormhole" drawing: rings converging on a vanishing point,
+  // light streaks and packets travelling through the tunnel.
+  (function () {
+    const canvas = document.getElementById("tunnel");
+    const ctx = canvas.getContext("2d");
+    const width = canvas.width;
+    const height = canvas.height;
+    const cx = width * 0.64;
+    const cy = height * 0.50;
+    let seed = 7;
+    function random() {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    }
+    function mix(t) {
+      const stops = [[34, 228, 255], [124, 92, 255], [255, 61, 200]];
+      const scaled = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+      const index = Math.min(stops.length - 2, Math.floor(scaled));
+      const local = scaled - index;
+      const a = stops[index];
+      const b = stops[index + 1];
+      return a.map((value, channel) => Math.round(value + (b[channel] - value) * local));
+    }
+
+    ctx.globalCompositeOperation = "lighter";
+
+    // light streaks radiating from the vanishing point
+    for (let i = 0; i < 150; i++) {
+      const angle = random() * Math.PI * 2;
+      const start = 30 + random() * 60;
+      const length = 80 + random() * 380;
+      const [r, g, b] = mix(random());
+      const x1 = cx + Math.cos(angle) * start;
+      const y1 = cy + Math.sin(angle) * start * 0.62;
+      const x2 = cx + Math.cos(angle) * (start + length);
+      const y2 = cy + Math.sin(angle) * (start + length) * 0.62;
+      const streak = ctx.createLinearGradient(x1, y1, x2, y2);
+      streak.addColorStop(0, `rgba(${r},${g},${b},0)`);
+      streak.addColorStop(1, `rgba(${r},${g},${b},${0.10 + random() * 0.30})`);
+      ctx.strokeStyle = streak;
+      ctx.lineWidth = 0.6 + random() * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+
+    // tunnel rings, perspective-spaced
+    const rings = 16;
+    for (let i = 0; i < rings; i++) {
+      const t = i / (rings - 1);
+      const depth = Math.pow(t, 2.1);
+      const rx = 22 + depth * 470;
+      const ry = rx * 0.62;
+      const ox = cx - depth * 90;
+      const oy = cy + depth * 26;
+      const [r, g, b] = mix(1 - t);
+      ctx.save();
+      ctx.shadowColor = `rgba(${r},${g},${b},0.9)`;
+      ctx.shadowBlur = 18;
+      ctx.strokeStyle = `rgba(${r},${g},${b},${0.20 + 0.55 * (1 - Math.abs(t - 0.55))})`;
+      ctx.lineWidth = 1 + t * 2.2;
+      ctx.beginPath();
+      ctx.ellipse(ox, oy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // packets travelling along the streak directions
+    for (let i = 0; i < 70; i++) {
+      const angle = random() * Math.PI * 2;
+      const distance = 40 + Math.pow(random(), 0.8) * 430;
+      const [r, g, b] = mix(random());
+      const x = cx + Math.cos(angle) * distance;
+      const y = cy + Math.sin(angle) * distance * 0.62;
+      const radius = 1 + (distance / 430) * 2.6;
+      ctx.save();
+      ctx.shadowColor = `rgb(${r},${g},${b})`;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = `rgba(${r},${g},${b},0.95)`;
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // glowing core
+    const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, 120);
+    core.addColorStop(0, "rgba(255,255,255,0.95)");
+    core.addColorStop(0.12, "rgba(160,240,255,0.75)");
+    core.addColorStop(0.45, "rgba(124,92,255,0.28)");
+    core.addColorStop(1, "rgba(124,92,255,0)");
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 120, 90, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    document.getElementById("banner").dataset.ready = "1";
+  })();
+</script>
+</body>
+</html>

@@ -1,8 +1,8 @@
 """
 Terminal presentation for server.py / client.py / load_balancer.py (v2):
 a gradient banner, timestamped colour-coded log lines and a live status line.
-Colours are used only on a real terminal and are disabled by NO_COLOR, so
-logs redirected to a file stay plain text.
+Colours are used only on a real terminal (or with FORCE_COLOR=1) and are
+disabled by NO_COLOR, so logs redirected to a file stay plain text.
 """
 import os
 import sys
@@ -11,7 +11,8 @@ import time
 
 from version import CODENAME, __version__
 
-_COLOR = sys.stdout.isatty() and "NO_COLOR" not in os.environ
+_FORCE_COLOR = os.environ.get("FORCE_COLOR", "") not in ("", "0")
+_COLOR = (sys.stdout.isatty() or _FORCE_COLOR) and "NO_COLOR" not in os.environ
 if _COLOR and os.name == "nt":
     os.system("")  # turns on ANSI escape processing in the Windows console
 
