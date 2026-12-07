@@ -234,3 +234,17 @@ class TestAdminFeatures:
         admin.post(f"/admin/users/{user_id}/quota", data={"extra_gb": "2"})
         event = database.list_events()[0]
         assert event["category"] == "admin" and event["actor"] == "admin" and "audited" in event["message"]
+
+
+def test_access_log_hides_dashboard_polling_but_keeps_admin_actions():
+    import logging
+
+    log_filter = webapp._AccessLogFilter()
+
+    def record(line):
+        return logging.LogRecord("werkzeug", logging.INFO, __file__, 1, "%s", (line,), None)
+
+    assert not log_filter.filter(record('127.0.0.1 - - [x] "GET /api/live?events_after=3 HTTP/1.1" 200 -'))
+    assert not log_filter.filter(record('127.0.0.1 - - [x] "GET /static/js/aurora.js HTTP/1.1" 200 -'))
+    assert log_filter.filter(record('127.0.0.1 - - [x] "POST /admin/users/2/rate-limit HTTP/1.1" 302 -'))
+    assert log_filter.filter(record('127.0.0.1 - - [x] "GET /admin/overview HTTP/1.1" 200 -'))

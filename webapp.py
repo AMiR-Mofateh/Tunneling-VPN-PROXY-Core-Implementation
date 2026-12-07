@@ -10,6 +10,7 @@ import csv
 import hashlib
 import io
 import ipaddress
+import logging
 import os
 import re
 import secrets
@@ -122,6 +123,35 @@ def _public_rule(rule: dict) -> dict:
     keys = ("id", "scope", "user_id", "username", "dest_ip", "dest_port", "dest_port_end", "dest_domain",
             "action", "note", "created_at")
     return {key: rule.get(key) for key in keys}
+
+
+class _AccessLogFilter(logging.Filter):
+    """
+    Keeps the server terminal readable: every open dashboard tab polls
+    /api/live once a second, which would otherwise print one access-log line
+    per poll. Page loads, form posts (admin actions) and errors still show.
+    """
+
+    _NOISY = ('"GET /api/', '"GET /static/', '"GET /favicon')
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        return not any(marker in message for marker in self._NOISY)
+
+
+def configure_request_logging(mode: str = None) -> None:
+    """VPN_WEB_ACCESS_LOG: all = werkzeug default, actions = hide polling (default), off = errors only."""
+    mode = (mode or config.WEB_ACCESS_LOG).strip().lower()
+    logger = logging.getLogger("werkzeug")
+    if mode == "off":
+        logger.setLevel(logging.ERROR)
+    elif mode != "all" and not any(isinstance(item, _AccessLogFilter) for item in logger.filters):
+        logger.addFilter(_AccessLogFilter())
+    try:  # the server prints its own banner; drop Flask's " * Serving Flask app" lines
+        import flask.cli
+        flask.cli.show_server_banner = lambda *args, **kwargs: None
+    except (ImportError, AttributeError):
+        pass
 
 
 def create_app(vpn_server=None) -> Flask:

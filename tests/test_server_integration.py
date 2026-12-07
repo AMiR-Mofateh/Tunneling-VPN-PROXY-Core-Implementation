@@ -195,3 +195,20 @@ def test_kick_wakes_a_handler_already_blocked_in_recv(vpn):
     assert not handler.is_alive()
     assert _closed_row(user_id, timeout=5)["close_reason"] == "blocked"
     client_sock.close()
+
+
+def test_start_up_warns_while_the_public_defaults_are_in_use(fresh_db, monkeypatch, capsys):
+    monkeypatch.setattr(config, "CIPHER_SUITE", "aead")
+    monkeypatch.setattr(config, "TUNNEL_PSK", config.DEFAULT_TUNNEL_PSK)
+    server_module.VPNServer._warn_about_default_secrets()
+    output = capsys.readouterr().out
+    assert "VPN_TUNNEL_PSK" in output
+    assert "default password" in output
+
+
+def test_start_up_is_quiet_once_the_defaults_are_changed(fresh_db, monkeypatch, capsys):
+    monkeypatch.setattr(config, "TUNNEL_PSK", "a-private-lab-secret")
+    admin = database.get_user_by_username(config.DEFAULT_ADMIN_USERNAME)
+    database.set_password(admin["id"], "a-much-better-password")
+    server_module.VPNServer._warn_about_default_secrets()
+    assert capsys.readouterr().out == ""

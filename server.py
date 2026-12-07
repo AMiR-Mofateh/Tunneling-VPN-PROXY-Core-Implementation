@@ -693,6 +693,16 @@ class VPNServer:
 
     # -- main loop -----------------------------------------------------------------------------------
 
+    @staticmethod
+    def _warn_about_default_secrets() -> None:
+        """Loud start-up reminders when the publicly documented defaults are still in use."""
+        if config.CIPHER_SUITE == "aead" and config.TUNNEL_PSK == config.DEFAULT_TUNNEL_PSK:
+            cli_ui.warn("The tunnel PSK is the public default from config.py - set VPN_TUNNEL_PSK "
+                        "(same value on the server and every client) outside a lab")
+        if database.verify_credentials(config.DEFAULT_ADMIN_USERNAME, config.DEFAULT_ADMIN_PASSWORD):
+            cli_ui.warn(f"Panel login '{config.DEFAULT_ADMIN_USERNAME}' still has the default password "
+                        f"'{config.DEFAULT_ADMIN_PASSWORD}' - change it after the first login")
+
     def run(self) -> None:
         cli_ui.banner("Server", [
             ("Tunnel", f"{config.BIND_IP}:{config.SERVER_PORT}  ({'TUN + Proxy' if TUN_MODE_SUPPORTED else 'Proxy only'})"),
@@ -715,14 +725,15 @@ class VPNServer:
         self.accountant.start()
         self.flow_log.start()
 
+        webapp.configure_request_logging()
         web_app = webapp.create_app(vpn_server=self)
         threading.Thread(
             target=lambda: web_app.run(host=config.WEB_HOST, port=config.WEB_PORT,
                                        debug=False, use_reloader=False, threaded=True),
             daemon=True,
         ).start()
-        cli_ui.info(f"Web panel listening on http://{config.WEB_HOST}:{config.WEB_PORT} "
-                    f"(login: {config.DEFAULT_ADMIN_USERNAME} / change-this-password-after-first-login)")
+        cli_ui.info(f"Web panel listening on http://{config.WEB_HOST}:{config.WEB_PORT}")
+        self._warn_about_default_secrets()
 
         if TUN_MODE_SUPPORTED:
             server_tun_ip_cidr = f"{config.SERVER_TUN_IP}/{config.VPN_CIDR}"
@@ -740,8 +751,7 @@ class VPNServer:
 
             threading.Thread(target=self._tun_reader_loop, daemon=True).start()
         else:
-            cli_ui.warn(f"TUN mode is disabled on this server ({_TUN_UNAVAILABLE_REASON})")
-            cli_ui.warn("This server only responds to Proxy mode clients")
+            cli_ui.warn("TUN mode needs Linux (/dev/net/tun) - this server accepts proxy-mode clients only")
 
         threading.Thread(target=self._heartbeat_reaper, daemon=True).start()
 

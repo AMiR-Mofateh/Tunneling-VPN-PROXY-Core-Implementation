@@ -56,7 +56,8 @@ PROXY_LISTEN_PORT = _env("PROXY_LISTEN_PORT", 1080, int)
 #             per-direction sequence numbers (replay / reorder / tamper proof).
 # "caesar" -> v1 legacy cipher, kept only for comparison demos.
 CIPHER_SUITE = _env("CIPHER_SUITE", "aead")
-TUNNEL_PSK = _env("TUNNEL_PSK", "aurora-lab-psk-change-me-in-production")
+DEFAULT_TUNNEL_PSK = "aurora-lab-psk-change-me-in-production"
+TUNNEL_PSK = _env("TUNNEL_PSK", DEFAULT_TUNNEL_PSK)
 
 # Accept v1-style (Caesar, no handshake) clients on a v2 server.
 ALLOW_LEGACY_CLIENTS = _env_bool("ALLOW_LEGACY_CLIENTS", False)
@@ -139,6 +140,8 @@ JWT_COOKIE_NAME = "vpn_session"
 
 WEB_HOST = _env("WEB_HOST", "0.0.0.0")
 WEB_PORT = _env("WEB_PORT", 8080, int)
+# all | actions (hide the once-a-second dashboard polling) | off
+WEB_ACCESS_LOG = _env("WEB_ACCESS_LOG", "actions")
 
 # Seconds of live throughput history kept for the dashboard charts.
 METRICS_HISTORY_SECONDS = 300
