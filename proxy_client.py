@@ -248,6 +248,10 @@ class MuxProxyClient:
         if multiplexer is not None:
             multiplexer.close(reason)
         if sock is not None:
+            try:  # shutdown() wakes the reader thread on Linux, close() does on Windows
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             try:
                 sock.close()
             except OSError:

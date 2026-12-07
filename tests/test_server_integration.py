@@ -183,3 +183,15 @@ def test_blocking_a_user_disconnects_live_sessions(vpn):
     row = _closed_row(user_id)
     assert row["close_reason"] == "blocked"
     client_sock.close()
+
+
+def test_kick_wakes_a_handler_already_blocked_in_recv(vpn):
+    """The client ignores the kick message: the server alone must end the session (Windows regression)."""
+    client_sock, channel, response, handler = _connect(vpn)
+    time.sleep(0.5)  # the server thread is now parked inside recv()
+    user_id = database.get_user_by_username("student")["id"]
+    assert vpn.kick_user_sessions(user_id, "Account blocked", close_reason="blocked") == 1
+    handler.join(timeout=5)
+    assert not handler.is_alive()
+    assert _closed_row(user_id, timeout=5)["close_reason"] == "blocked"
+    client_sock.close()

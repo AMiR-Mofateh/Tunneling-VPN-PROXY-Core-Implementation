@@ -35,6 +35,23 @@ except (RuntimeError, ImportError) as _tun_import_error:
 _SERVER_PING_INTERVAL = 5.0
 
 
+def _interrupt_socket(sock: socket.socket) -> None:
+    """
+    Make the thread blocked in recv() on this client socket return right away.
+    shutdown() does that on Linux; Windows ignores it for a recv() that is
+    already blocked, so there the socket is closed as well (closing wakes it).
+    """
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    if os.name == "nt":
+        try:
+            sock.close()
+        except OSError:
+            pass
+
+
 class ClientSession:
     """نگهداری اطلاعات یک کلاینت متصل و فعال (هم برای TUN mode و هم Proxy mode)"""
 
@@ -318,10 +335,7 @@ class VPNServer:
             protocol.send_json(session.sock, {"type": msg_type, "reason": reason})
         except OSError:
             pass
-        try:
-            session.sock.shutdown(socket.SHUT_RDWR)
-        except OSError:
-            pass
+        _interrupt_socket(session.sock)
 
     def kick_session(self, session_id: int, reason: str = "Disconnected by administrator") -> bool:
         """قطع اجباری یک نشست فعال (از پنل ادمین). True یعنی نشست پیدا و قطع شد."""
@@ -503,10 +517,7 @@ class VPNServer:
     def _on_client_control(self, session: ClientSession, message: dict) -> None:
         if message.get("type") == "bye":
             session.close_reason = session.close_reason or "client_exit"
-            try:
-                session.sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+            _interrupt_socket(session.sock)
 
     def _forward_client_to_tun(self, session: ClientSession) -> None:
         """
