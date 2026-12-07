@@ -1,0 +1,4 @@
+# Control plane only (web panel + session tokens).
+# The tunnel itself (client.py) needs nothing beyond the Python standard library.
+flask>=2.2
+pyjwt>=2.6
