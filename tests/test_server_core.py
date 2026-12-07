@@ -282,6 +282,8 @@ class TestNatAndForwardingSetup:
         add_call = ["iptables", "-t", "nat", "-A", "POSTROUTING", "-o", "eth0", "-j", "MASQUERADE"]
         assert check_call in calls
         assert add_call in calls
+        # v2: FORWARD may default to DROP (Docker) -> tun <-> internet is explicitly allowed
+        assert ["iptables", "-I", "FORWARD", "-i", "tun0", "-o", "eth0", "-j", "ACCEPT"] in calls
 
     def test_configure_nat_is_idempotent_skips_add_when_rule_exists(self, monkeypatch, fresh_db):
         """

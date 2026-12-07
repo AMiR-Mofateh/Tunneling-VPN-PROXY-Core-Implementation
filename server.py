@@ -643,6 +643,14 @@ class VPNServer:
                 check=True, capture_output=True, text=True,
             )
 
+        # Hosts with Docker (and many hardened distros) default the FORWARD chain to DROP,
+        # which silently black-holes tunneled packets; allow tun <-> internet explicitly.
+        for rule in (["-i", config.TUN_NAME, "-o", internet_interface, "-j", "ACCEPT"],
+                     ["-i", internet_interface, "-o", config.TUN_NAME, "-m", "conntrack",
+                      "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"]):
+            if subprocess.run(["iptables", "-C", "FORWARD", *rule], capture_output=True).returncode != 0:
+                subprocess.run(["iptables", "-I", "FORWARD", *rule], check=True, capture_output=True, text=True)
+
         cli_ui.info(f"NAT/Masquerade rule enabled on internet interface '{internet_interface}'")
 
     # -- dashboard data ----------------------------------------------------------------------------
