@@ -1,0 +1,56 @@
+{% macro icon(name, cls="") -%}
+<svg class="i {{ cls }}" aria-hidden="true"><use href="#i-{{ name }}"/></svg>
+{%- endmacro %}
+
+{% macro csrf() -%}
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{%- endmacro %}
+
+{% macro avatar(name, size="", online=False) -%}
+<span class="avatar {{ size }} {{ 'online' if online }}" style="--h: {{ name | hue }}" aria-hidden="true">{{ name | initials }}</span>
+{%- endmacro %}
+
+{% macro glyph(text) -%}
+<span class="glyph" style="--h: {{ text | hue }}" aria-hidden="true">{{ (text or '?')[:1] | upper }}</span>
+{%- endmacro %}
+
+{% macro when(ts) -%}
+{% if ts %}<time datetime="{{ ts | iso }}" data-rel title="{{ ts }} UTC">{{ ts }} UTC</time>{% else %}<span class="muted">—</span>{% endif %}
+{%- endmacro %}
+
+{% macro status_chip(status) -%}
+{% if status == 'active' %}<span class="chip ok"><span class="dot"></span>Active</span>
+{% elif status == 'blocked' %}<span class="chip bad"><span class="dot"></span>Blocked</span>
+{% elif status == 'exhausted' %}<span class="chip warn"><span class="dot"></span>Quota used up</span>
+{% elif status == 'kicked' %}<span class="chip bad">Kicked</span>
+{% else %}<span class="chip">{{ status | capitalize }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro mode_chip(mode, mux=False) -%}
+{% if mode == 'tun' %}<span class="chip a1">{{ icon('globe', 'sm') }}TUN</span>
+{% elif mux %}<span class="chip a2">{{ icon('layers', 'sm') }}PROXY · MUX</span>
+{% else %}<span class="chip a3">{{ icon('link', 'sm') }}PROXY</span>{% endif %}
+{%- endmacro %}
+
+{% macro ring(pct, size="", inner="") -%}
+{% set radius = 42 %}
+{% set circumference = 263.89 %}
+{% set safe = [[pct or 0, 0] | max, 100] | min %}
+<div class="ring {{ size }} {{ 'bad' if safe >= 95 else ('warn' if safe >= 80) }}" data-ring="{{ safe }}">
+  <svg viewBox="0 0 100 100"><circle class="track" cx="50" cy="50" r="{{ radius }}"/><circle class="fill" cx="50" cy="50" r="{{ radius }}" stroke-dasharray="{{ circumference }}" stroke-dashoffset="{{ circumference * (1 - safe / 100) }}"/></svg>
+  <div class="label">{{ inner if inner else (safe | round(0) | int ~ '%') }}</div>
+</div>
+{%- endmacro %}
+
+{% macro empty(title, text, name="sparkle") -%}
+<div class="empty">
+  <div class="orb">{{ icon(name, 'lg') }}</div>
+  <h4>{{ title }}</h4>
+  <div>{{ text }}</div>
+</div>
+{%- endmacro %}
+
+{% macro event_icon(category, level) -%}
+{% set names = {'session': 'sessions', 'auth': 'key', 'admin': 'settings', 'security': 'shield-check', 'quota': 'gauge', 'system': 'server', 'firewall': 'firewall'} %}
+{{ icon(names.get(category, 'info'), 'sm') }}
+{%- endmacro %}
