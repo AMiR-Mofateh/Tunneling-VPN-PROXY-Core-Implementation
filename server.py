@@ -32,6 +32,9 @@ except (RuntimeError, ImportError) as _tun_import_error:
     _TUN_UNAVAILABLE_REASON = str(_tun_import_error)
 
 
+_SERVER_PING_INTERVAL = 5.0
+
+
 class ClientSession:
     """نگهداری اطلاعات یک کلاینت متصل و فعال (هم برای TUN mode و هم Proxy mode)"""
 
@@ -592,7 +595,14 @@ class VPNServer:
                 continue
             for session in self.active_sessions():
                 channel = session.channel
-                if "heartbeat" in channel.peer_features and channel.silence_seconds() > config.HEARTBEAT_TIMEOUT:
+                if "heartbeat" not in channel.peer_features:
+                    continue  # v1/legacy peers would not understand a PING frame
+                if now - channel.stats.last_ping >= _SERVER_PING_INTERVAL:
+                    try:
+                        channel.send_ping()  # the PONG gives the dashboard a live RTT per client
+                    except OSError:
+                        pass
+                if channel.silence_seconds() > config.HEARTBEAT_TIMEOUT:
                     self.metrics.incr("heartbeat_timeouts")
                     cli_ui.warn(f"Client '{session.username}' missed its heartbeats - dropping the session")
                     self._notify_and_close(session, "timeout", "No heartbeat received", close_reason="timeout")

@@ -65,6 +65,17 @@ def _connect(vpn, username="student", password=None, mode="proxy", mux_requested
     return client_sock, channel, response, handler
 
 
+def _closed_row(user_id, timeout=15.0):
+    """Wait until the server has persisted the end of the user's latest session (robust under CPU load)."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        row = database.list_sessions_for_user(user_id)[0]
+        if row["status"] != "active":
+            return row
+        time.sleep(0.05)
+    raise AssertionError("the server never closed the session")
+
+
 def test_mux_proxy_session_end_to_end(vpn, upstream):
     client_sock, channel, response, handler = _connect(vpn)
     assert response["type"] == "auth_ok" and response["mux"] is True
@@ -87,7 +98,7 @@ def test_mux_proxy_session_end_to_end(vpn, upstream):
     client_sock.close()
     handler.join(timeout=5)
 
-    session_row = database.list_sessions_for_user(database.get_user_by_username("student")["id"])[0]
+    session_row = _closed_row(database.get_user_by_username("student")["id"])
     assert session_row["status"] == "closed"
     assert session_row["cipher"] == "aead"
     assert session_row["bytes_up"] == 25 and session_row["bytes_down"] == 25
@@ -120,7 +131,7 @@ def test_kick_closes_tunnel_and_records_reason(vpn):
     while not client_mux.closed and time.time() < deadline:
         time.sleep(0.05)
     assert received and received[0]["type"] == "kick"
-    row = database.list_sessions_for_user(database.get_user_by_username("student")["id"])[0]
+    row = _closed_row(database.get_user_by_username("student")["id"])
     assert (row["status"], row["close_reason"]) == ("kicked", "kicked")
     client_sock.close()
 
@@ -168,7 +179,6 @@ def test_blocking_a_user_disconnects_live_sessions(vpn):
     client_sock, channel, response, handler = _connect(vpn)
     user_id = database.get_user_by_username("student")["id"]
     assert vpn.kick_user_sessions(user_id, "Account blocked", close_reason="blocked") == 1
-    handler.join(timeout=5)
-    row = database.list_sessions_for_user(user_id)[0]
+    row = _closed_row(user_id)
     assert row["close_reason"] == "blocked"
     client_sock.close()
