@@ -1,51 +1,62 @@
+{% from "_macros.html" import icon with context %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-accent="aurora">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Log in · VPN Control</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <title>Sign in · Aurora VPN</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/aurora.css') }}">
 </head>
-<body>
-  <div class="login-shell">
-    <div class="login-card">
-      <div class="login-brand">
-        <div class="brand-mark">
-          <svg viewBox="0 0 24 24" fill="none" stroke="#06090f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
-        </div>
-        <div class="login-title">VPN Control</div>
-        <div class="login-sub">Secure Tunnel Access</div>
-      </div>
+<body class="login-body" data-page="login">
+{% include "_icons.html" %}
+<div class="aurora-bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+<canvas id="warp" aria-hidden="true"></canvas>
 
-      {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-          {% for category, message in messages %}
-            <div class="flash flash-{{ category }}">{{ message }}</div>
-          {% endfor %}
-        {% endif %}
-      {% endwith %}
-
-      <form method="POST" action="{{ url_for('login') }}">
-        <div class="field">
-          <label for="username">Username</label>
-          <input type="text" id="username" name="username" autocomplete="username" required autofocus value="{{ last_username or '' }}">
-        </div>
-        <div class="field">
-          <label for="password">Password</label>
-          <input type="password" id="password" name="password" autocomplete="current-password" required>
-        </div>
-        <div class="field">
-          <label class="checkbox-row">
-            <input type="checkbox" name="remember_me" value="1">
-            Remember me (30 days instead of 24 hours)
-          </label>
-        </div>
-        <button type="submit" class="btn btn-primary btn-block">Log in</button>
-      </form>
-      <div class="pulse-line" style="margin-top: 22px;"></div>
+<div class="login-wrap">
+  <section class="login-pitch">
+    <span class="chip a1">{{ icon('sparkle', 'sm') }}v{{ app_version }} “{{ app_codename }}”</span>
+    <h1 style="margin-top:18px">Your own VPN,<br><span class="grad-text">built from raw sockets.</span></h1>
+    <p>A userspace TUN &amp; multiplexed SOCKS5 tunnel with authenticated encryption, live telemetry, per-user quotas, speed caps and a programmable firewall — no OpenVPN, no WireGuard, no shortcuts.</p>
+    <div class="terminal">
+      <div class="bar"><i></i><i></i><i></i></div>
+      <pre data-typer>$ </pre>
     </div>
-  </div>
+    <div class="feature-row" style="margin-top:22px">
+      <span class="chip ok">{{ icon('shield-check', 'sm') }}DH-2048 + AEAD</span>
+      <span class="chip a2">{{ icon('layers', 'sm') }}Stream multiplexing</span>
+      <span class="chip a3">{{ icon('traffic', 'sm') }}Heartbeat &amp; auto-reconnect</span>
+      <span class="chip">{{ icon('firewall', 'sm') }}Domain-aware firewall</span>
+    </div>
+  </section>
+
+  <section class="glass login-card {{ 'shake' if get_flashed_messages() and not locked }}" data-login-card>
+    <div class="logo-orbit"><span class="orbit"></span><span class="orbit two"></span><span class="brand-mark"><svg viewBox="0 0 24 24"><use href="#i-logo"/></svg></span></div>
+    <h2>Welcome back</h2>
+    <div class="sub">Sign in to the Aurora control panel</div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="flash {{ category }}" style="margin-bottom:14px">{{ icon('alert', 'sm') }}{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('login') }}">
+      <div class="field"><label for="username">Username</label><div class="input-icon">{{ icon('portal', 'sm') }}<input class="input" type="text" id="username" name="username" autocomplete="username" required autofocus value="{{ last_username or '' }}"></div></div>
+      <div class="field"><label for="password">Password</label>
+        <div class="input-icon">{{ icon('key', 'sm') }}<input class="input" type="password" id="password" name="password" autocomplete="current-password" required style="padding-right:44px">
+          <button class="icon-btn sm reveal-btn" type="button" data-reveal="password" aria-label="Show password">{{ icon('eye', 'sm') }}</button></div>
+        <span class="caps" data-caps>{{ icon('alert', 'sm') }} Caps Lock is on</span>
+      </div>
+      <div class="field" style="margin-top:14px"><label class="check"><input type="checkbox" name="remember_me" value="1">Remember me for 30 days</label></div>
+      <button type="submit" class="btn primary block" {{ 'disabled' if locked }}>{{ icon('lock', 'sm') }}Log in</button>
+    </form>
+    <div class="login-meta"><span>Protocol v{{ protocol_version }} · {{ cipher_suite | upper }}</span><span>{{ server_endpoint }}</span></div>
+  </section>
+</div>
+
+<script src="{{ url_for('static', filename='js/aurora.js') }}"></script>
+<script src="{{ url_for('static', filename='js/tunnel.js') }}"></script>
+<script src="{{ url_for('static', filename='js/pages.js') }}"></script>
 </body>
 </html>

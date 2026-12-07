@@ -20,6 +20,9 @@ import webapp_auth
 def app(fresh_db):
     application = webapp.create_app(vpn_server=None)
     application.testing = True
+    # CSRF is covered by its own tests in test_webapp_v2.py; these v1 tests
+    # exercise the routes themselves.
+    application.config["CSRF_ENABLED"] = False
     return application
 
 
@@ -54,9 +57,10 @@ class TestLogin:
         assert resp.status_code in (302, 303)
         assert config.JWT_COOKIE_NAME in resp.headers.get("Set-Cookie", "")
 
-    def test_admin_redirected_to_admin_sessions(self, client):
+    def test_admin_redirected_to_admin_overview(self, client):
+        # v2: admins land on the live Overview dashboard (v1: /admin/sessions)
         resp = client.post("/login", data={"username": "admin", "password": config.DEFAULT_ADMIN_PASSWORD})
-        assert "/admin/sessions" in resp.headers["Location"]
+        assert "/admin/overview" in resp.headers["Location"]
 
     def test_regular_user_redirected_to_portal(self, client, fresh_db):
         database.create_user("regular", "pw")
@@ -116,9 +120,9 @@ class TestAccessControl:
         resp = admin_client.get("/admin/users")
         assert resp.status_code == 200
 
-    def test_root_redirects_admin_to_admin_sessions(self, admin_client):
+    def test_root_redirects_admin_to_admin_overview(self, admin_client):
         resp = admin_client.get("/")
-        assert "/admin/sessions" in resp.headers["Location"]
+        assert "/admin/overview" in resp.headers["Location"]
 
     def test_root_redirects_regular_user_to_portal(self, user_client):
         resp = user_client.get("/")

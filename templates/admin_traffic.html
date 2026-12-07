@@ -1,39 +1,60 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, avatar, glyph, when, empty with context %}
 {% block content %}
+<section class="grid kpis">
+  <div class="glass kpi reveal" style="--i:0"><div class="top"><span class="ico">{{ icon('traffic') }}</span><span class="eyebrow">Flows · 24h</span></div><div class="value num">{{ summary.flows }}</div><div class="foot">new destinations seen by the tunnel</div></div>
+  <div class="glass kpi tone-bad reveal" style="--i:1"><div class="top"><span class="ico">{{ icon('ban') }}</span><span class="eyebrow">Blocked · 24h</span></div><div class="value num">{{ summary.blocked }}</div><div class="foot">dropped by firewall rules</div></div>
+  <div class="glass kpi tone-a2 reveal" style="--i:2"><div class="top"><span class="ico">{{ icon('globe') }}</span><span class="eyebrow">Top destination</span></div><div class="value" style="font-size:20px;font-family:var(--font-display)">{{ summary.top_destinations[0].destination if summary.top_destinations else '—' }}</div><div class="foot">{{ (summary.top_destinations[0].flows ~ ' flows') if summary.top_destinations else 'no traffic yet' }}</div></div>
+  <div class="glass kpi tone-ok reveal" style="--i:3"><div class="top"><span class="ico">{{ icon('database') }}</span><span class="eyebrow">Matching filter</span></div><div class="value num">{{ total }}</div><div class="foot">page {{ page }} of {{ pages }}</div></div>
+</section>
 
-<div class="table-wrap">
+<section class="glass flush">
+  <form class="toolbar" method="GET" action="{{ url_for('admin_traffic') }}" data-traffic-filters>
+    <div class="input-icon search">{{ icon('search', 'sm') }}<input class="input" type="search" name="q" value="{{ filters.search or '' }}" placeholder="Search IP, domain, user or port"></div>
+    <div class="segmented">
+      <label><input type="radio" name="status" value="" {{ 'checked' if not filters.status }}><span>All</span></label>
+      <label><input type="radio" name="status" value="allowed" {{ 'checked' if filters.status == 'allowed' }}><span>{{ icon('check', 'sm') }}Allowed</span></label>
+      <label><input type="radio" name="status" value="blocked" {{ 'checked' if filters.status == 'blocked' }}><span>{{ icon('ban', 'sm') }}Blocked</span></label>
+    </div>
+    <select class="input" name="protocol" style="width:130px">
+      <option value="">All protocols</option>
+      {% for p in ['TCP', 'UDP', 'ICMP'] %}<option value="{{ p }}" {{ 'selected' if filters.protocol == p }}>{{ p }}</option>{% endfor %}
+    </select>
+    <select class="input" name="user" style="width:150px">
+      <option value="">Every user</option>
+      {% for u in users %}<option value="{{ u.id }}" {{ 'selected' if filters.user_id == u.id }}>{{ u.username }}</option>{% endfor %}
+    </select>
+    <button class="btn sm" type="submit">{{ icon('filter', 'sm') }}Apply</button>
+    <span class="spacer"></span>
+    <label class="toggle" title="Stream new flows into the table as they happen"><input type="checkbox" data-live-tail {{ 'checked' if page == 1 }}>Live tail</label>
+    <a class="btn sm" href="{{ url_for('admin_traffic_csv', **request.args) }}">{{ icon('download', 'sm') }}CSV</a>
+  </form>
   <div class="table-scroll">
-  <table>
-    <thead>
-      <tr>
-        <th>Time</th>
-        <th>User</th>
-        <th>Destination</th>
-        <th>Domain</th>
-        <th>Port</th>
-        <th>Protocol</th>
-        <th>Status</th>
-      </tr>
-    </thead>
+  <table class="data" data-traffic-table data-last-id="{{ entries[0].id if entries else 0 }}">
+    <thead><tr><th>Time</th><th>User</th><th>Destination</th><th>Domain</th><th class="num">Port</th><th>Protocol</th><th>Verdict</th></tr></thead>
     <tbody>
-      {% for e in entries %}
-      <tr>
-        <td class="dim">{{ e.timestamp }}</td>
-        <td>{{ e.username }}</td>
+    {% for e in entries %}
+      <tr class="{{ 'is-blocked' if e.blocked }}">
+        <td>{{ when(e.timestamp) }}</td>
+        <td><div class="cell-main">{{ avatar(e.username) }}<b>{{ e.username }}</b></div></td>
         <td class="mono">{{ e.dest_ip }}</td>
-        <td class="dim">{{ e.domain or '—' }}</td>
-        <td class="mono dim">{{ e.dest_port or '—' }}</td>
-        <td class="dim">{{ e.protocol or '—' }}</td>
-        <td>
-          {% if e.blocked %}<span class="pill pill-blocked">Blocked</span>
-          {% else %}<span class="pill pill-active">Allowed</span>{% endif %}
-        </td>
+        <td>{% if e.domain %}<div class="cell-main">{{ glyph(e.domain) }}<span>{{ e.domain }}</span></div>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="num">{{ e.dest_port or '—' }}</td>
+        <td><span class="chip mono {{ 'a1' if e.protocol == 'TCP' else ('a2' if e.protocol == 'UDP' else ('a3' if e.protocol == 'ICMP' else '')) }}">{{ e.protocol or '?' }}</span></td>
+        <td>{% if e.blocked %}<span class="chip bad"><span class="dot"></span>Blocked</span>{% else %}<span class="chip ok"><span class="dot"></span>Allowed</span>{% endif %}</td>
       </tr>
-      {% else %}
-      <tr class="empty-row"><td colspan="7">No traffic has been logged yet.</td></tr>
-      {% endfor %}
+    {% else %}
+      <tr><td colspan="7">{{ empty('No flows match', 'Clear the filters, or generate some traffic through the tunnel.', 'traffic') }}</td></tr>
+    {% endfor %}
     </tbody>
   </table>
   </div>
-</div>
+  <div class="pager">
+    <span>{{ total }} result(s)</span><span class="spacer"></span>
+    {% set args = request.args.to_dict() %}
+    {% if page > 1 %}{% set _ = args.update({'page': page - 1}) %}<a class="btn sm" href="{{ url_for('admin_traffic', **args) }}">Previous</a>{% endif %}
+    <span class="mono">{{ page }} / {{ pages }}</span>
+    {% if page < pages %}{% set _ = args.update({'page': page + 1}) %}<a class="btn sm" href="{{ url_for('admin_traffic', **args) }}">Next</a>{% endif %}
+  </div>
+</section>
 {% endblock %}

@@ -1,49 +1,87 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, avatar, when, mode_chip, empty, csrf with context %}
 {% block content %}
 
 {% if not live %}
-<div class="flash flash-error">
-  This panel is running standalone (not launched from server.py), so Kick has no live socket to close — it will only be visible here once wired into the running VPN server.
-</div>
+<div class="flash warn">{{ icon('alert', 'sm') }}This panel is running standalone (not launched from <code>server.py</code>): sessions come from the database and Kick has no live socket to close.</div>
 {% endif %}
 
-<div class="table-wrap">
-  <div class="table-scroll">
-  <table>
-    <thead>
-      <tr>
-        <th>User</th>
-        <th>Mode</th>
-        <th>Virtual IP</th>
-        <th>Client Address</th>
-        <th>Started</th>
-        <th>Upload</th>
-        <th>Download</th>
-        <th></th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for s in sessions %}
-      <tr>
-        <td>{{ s.username }}</td>
-        <td><span class="pill pill-user">{{ 'TUN' if s.mode == 'tun' else 'PROXY' }}</span></td>
-        <td class="mono dim">{{ s.virtual_ip or '—' }}</td>
-        <td class="mono dim">{{ s.client_addr or '—' }}</td>
-        <td class="dim">{{ s.start_time }}</td>
-        <td class="mono">{{ s.bytes_up | filesize }}</td>
-        <td class="mono">{{ s.bytes_down | filesize }}</td>
-        <td>
-          <form method="POST" action="{{ url_for('admin_kick_session', session_id=s.id) }}"
-                onsubmit="return confirm('Disconnect this session for {{ s.username }}?');">
-            <button type="submit" class="btn btn-danger btn-sm">Kick</button>
-          </form>
-        </td>
-      </tr>
-      {% else %}
-      <tr class="empty-row"><td colspan="8">No clients are connected right now.</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+<div class="row wrap">
+  <div class="segmented" role="tablist">
+    <span class="on" style="padding:6px 13px;border-radius:9px;font-size:12.5px;font-weight:600">{{ icon('sessions', 'sm') }} <span data-session-total>{{ sessions | length }}</span>&nbsp;live</span>
   </div>
+  <span class="muted" style="font-size:12.5px">Cards refresh every second. Rates are measured on the server, per session.</span>
+  <span class="spacer"></span>
+  <div class="input-icon" style="width:260px">{{ icon('search', 'sm') }}<input class="input" type="search" placeholder="Filter by user, IP or mode" data-card-filter="[data-session]"></div>
 </div>
+
+<div class="session-grid" data-session-grid>
+{% for s in sessions %}
+  {% set live_session = s.channel is defined %}
+  {% set traffic = s.traffic if live_session else {} %}
+  <article class="glass session-card" data-session="{{ s.id }}" data-search="{{ s.username }} {{ s.virtual_ip or '' }} {{ s.client_addr }} {{ s.mode }}" style="animation-delay: {{ loop.index0 * 60 }}ms">
+    <div class="head">
+      {{ avatar(s.username, 'lg', online=True) }}
+      <div class="who"><b>{{ s.username }}</b><span class="mono">{{ s.client_addr }}</span></div>
+      <span class="spacer"></span>
+      {{ mode_chip(s.mode, s.mux if live_session else False) }}
+    </div>
+    <div class="rates">
+      <div class="rate up"><div class="k">{{ icon('up', 'sm') }}Upload</div><div class="v" data-f="rate_up">{{ (traffic.rate_up or 0) | rate }}</div></div>
+      <div class="rate down"><div class="k">{{ icon('down', 'sm') }}Download</div><div class="v" data-f="rate_down">{{ (traffic.rate_down or 0) | rate }}</div></div>
+    </div>
+    <canvas class="spark" data-spark-session="{{ s.id }}" data-points='{{ (traffic.spark or []) | tojson }}'></canvas>
+    <div class="meta">
+      <div><div class="k">Virtual IP</div><div class="v">{{ s.virtual_ip or '—' }}</div></div>
+      <div><div class="k">Transferred</div><div class="v" data-f="total">{{ ((traffic.bytes_up or s.bytes_up or 0) + (traffic.bytes_down or s.bytes_down or 0)) | filesize }}</div></div>
+      <div><div class="k">Connected</div><div class="v" data-f="duration" data-since="{{ s.connected_at if live_session else '' }}">{{ (s.duration if live_session else 0) | duration if live_session else s.start_time }}</div></div>
+      <div><div class="k">Round trip</div><div class="v" data-f="rtt">{{ ('%.1f ms' | format(s.channel.rtt_ms)) if live_session and s.channel.rtt_ms is not none else '—' }}</div></div>
+      <div><div class="k">Streams</div><div class="v" data-f="streams">{{ s.streams.active if live_session and s.mux else '—' }}</div></div>
+      <div><div class="k">Speed cap</div><div class="v">{{ (s.rate_limit_bps | rate) if live_session and s.rate_limit_bps else '∞' }}</div></div>
+    </div>
+    <div class="foot">
+      {% if live_session and s.channel.secure %}
+      <span class="chip ok" title="{{ s.channel.suite_label }}">{{ icon('lock', 'sm') }}AEAD</span><span class="fingerprint" title="Session key fingerprint (identical on both ends)">{{ s.channel.fingerprint }}</span>
+      {% elif live_session %}
+      <span class="chip warn">{{ icon('unlock', 'sm') }}Legacy</span>
+      {% else %}
+      <span class="chip">{{ s.cipher or 'unknown' }}</span>
+      {% endif %}
+      <span class="spacer"></span>
+      <form method="POST" action="{{ url_for('admin_kick_session', session_id=s.id) }}" data-confirm="Disconnect {{ s.username }}? Their client is told why and the session is closed immediately." data-confirm-title="Kick this session?" data-confirm-label="Kick" data-kick="{{ s.id }}">
+        {{ csrf() }}
+        <button type="submit" class="btn danger sm">{{ icon('power', 'sm') }}Kick</button>
+      </form>
+    </div>
+  </article>
+{% endfor %}
+</div>
+<div data-session-empty {% if sessions %}hidden{% endif %} class="glass">{{ empty('Nobody is connected', 'Run client.py in TUN or proxy mode — the session appears here within a second.', 'sessions') }}</div>
+
+<section class="glass flush">
+  <div class="panel-head"><h3>Recently closed</h3><span class="hint">why each session ended</span></div>
+  <div class="panel-body" style="padding:12px 0 0">
+    <div class="table-scroll">
+    <table class="data">
+      <thead><tr><th>User</th><th>Mode</th><th>Started</th><th>Ended</th><th class="num">Upload</th><th class="num">Download</th><th>Cipher</th><th>Reason</th></tr></thead>
+      <tbody>
+      {% for r in recent %}
+        <tr>
+          <td><div class="cell-main">{{ avatar(r.username) }}<div class="stack-text"><b>{{ r.username }}</b><span class="mono">{{ r.client_addr }}</span></div></div></td>
+          <td>{{ mode_chip(r.mode) }}</td>
+          <td>{{ when(r.start_time) }}</td>
+          <td>{{ when(r.end_time) }}</td>
+          <td class="num">{{ r.bytes_up | filesize }}</td>
+          <td class="num">{{ r.bytes_down | filesize }}</td>
+          <td>{% if r.cipher == 'aead' %}<span class="chip ok">AEAD</span>{% elif r.cipher %}<span class="chip warn">{{ r.cipher }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+          <td>{% set reason = r.close_reason or r.status %}<span class="chip {{ 'bad' if reason in ('kicked', 'blocked', 'quota') else ('warn' if reason in ('timeout', 'server_restart', 'protocol_error') else '') }}">{{ reason | replace('_', ' ') }}</span></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="8" class="muted" style="text-align:center;padding:26px">No finished sessions yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+</section>
 {% endblock %}

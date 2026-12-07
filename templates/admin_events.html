@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, when, empty, event_icon with context %}
+{% block content %}
+<div class="row wrap">
+  <div class="segmented" data-event-filter>
+    <button type="button" class="on" data-cat="">All</button>
+    <button type="button" data-cat="session">{{ icon('sessions', 'sm') }}Sessions</button>
+    <button type="button" data-cat="auth">{{ icon('key', 'sm') }}Auth</button>
+    <button type="button" data-cat="security">{{ icon('shield-check', 'sm') }}Security</button>
+    <button type="button" data-cat="admin">{{ icon('settings', 'sm') }}Admin</button>
+    <button type="button" data-cat="quota">{{ icon('gauge', 'sm') }}Quota</button>
+    <button type="button" data-cat="system">{{ icon('server', 'sm') }}System</button>
+  </div>
+  <span class="spacer"></span>
+  <span class="muted" style="font-size:12.5px">Newest first · updates live</span>
+</div>
+<section class="glass">
+  <div class="panel-body">
+    <ul class="feed" data-feed data-feed-full data-last-event="{{ events[0].id if events else 0 }}">
+      {% for e in events %}
+      <li class="tone-{{ e.level }}" data-cat="{{ e.category }}"><span class="f-ico">{{ event_icon(e.category, e.level) }}</span><span class="f-msg">{{ e.message }}<small>{{ e.category }}{{ (' · by ' ~ e.actor) if e.actor }}</small></span>{{ when(e.timestamp) }}</li>
+      {% else %}
+      <li style="display:block">{{ empty('No activity yet', 'Every connection, login and admin action is recorded here.', 'activity') }}</li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endblock %}

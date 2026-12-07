@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, avatar, glyph, when, mode_chip, empty, event_icon with context %}
+{% block content %}
+{% set metrics = snapshot.metrics if snapshot else {} %}
+{% set counters = metrics.counters if metrics else {} %}
+{% set tun_count = sessions | selectattr('mode', 'equalto', 'tun') | list | length %}
+
+<section class="grid kpis">
+  <div class="glass kpi tone-ok reveal" style="--i:0">
+    <div class="top"><span class="ico">{{ icon('sessions') }}</span><span class="eyebrow">Online clients</span></div>
+    <div class="value num" data-kpi="online">{{ sessions | length }}</div>
+    <div class="foot"><span data-kpi="online-split">{{ tun_count }} TUN · {{ sessions | length - tun_count }} proxy</span></div>
+    <canvas class="spark" data-spark="sessions"></canvas>
+  </div>
+  <div class="glass kpi reveal" style="--i:1">
+    <div class="top"><span class="ico">{{ icon('bolt') }}</span><span class="eyebrow">Throughput now</span></div>
+    <div class="value num" data-kpi="rate">{{ ((metrics.rate_up or 0) + (metrics.rate_down or 0)) | rate if snapshot else '—' }}</div>
+    <div class="foot"><span class="delta up">{{ icon('up', 'sm') }}<span data-kpi="rate-up">{{ (metrics.rate_up or 0) | rate }}</span></span><span class="delta down">{{ icon('down', 'sm') }}<span data-kpi="rate-down">{{ (metrics.rate_down or 0) | rate }}</span></span></div>
+    <canvas class="spark" data-spark="rate"></canvas>
+  </div>
+  <div class="glass kpi tone-a2 reveal" style="--i:2">
+    <div class="top"><span class="ico">{{ icon('database') }}</span><span class="eyebrow">Tunneled today</span></div>
+    <div class="value num" data-kpi="today">{{ (counts.bytes_up_today + counts.bytes_down_today) | filesize }}</div>
+    <div class="foot"><span data-kpi="sessions-today">{{ counts.sessions_today }} session(s) today</span><span>·</span><span>{{ counts.used_bytes_total | filesize }} all-time</span></div>
+  </div>
+  <div class="glass kpi tone-bad reveal" style="--i:3">
+    <div class="top"><span class="ico">{{ icon('ban') }}</span><span class="eyebrow">Blocked · 24h</span></div>
+    <div class="value num" data-kpi="blocked">{{ summary.blocked }}</div>
+    <div class="foot"><span>of <b class="num" data-kpi="flows">{{ summary.flows }}</b> flows</span><span>·</span><span>{{ counts.firewall_rules }} rule(s)</span></div>
+  </div>
+</section>
+
+<section class="grid hero">
+  <div class="glass core reveal" style="--i:4">
+    <canvas class="tunnel" data-tunnel-core></canvas>
+    <div class="core-head">
+      <span class="eyebrow">Tunnel core</span>
+      <span class="spacer"></span>
+      {% if cipher_suite == 'aead' %}<span class="shield-tag">{{ icon('shield-check', 'sm') }}AEAD · DH-2048</span>
+      {% else %}<span class="shield-tag legacy">{{ icon('alert', 'sm') }}Legacy Caesar</span>{% endif %}
+    </div>
+    <div class="core-center">
+      <div class="readout">
+        <div><span class="big" data-core-rate>{{ (((metrics.rate_up or 0) + (metrics.rate_down or 0)) | rate).split(' ')[0] if snapshot else '—' }}</span><span class="unit" data-core-unit>{{ (((metrics.rate_up or 0) + (metrics.rate_down or 0)) | rate).split(' ')[1] if snapshot else '' }}</span></div>
+        <div class="cap" data-core-caption>{{ 'encrypted traffic through ' ~ server_endpoint if snapshot else 'panel running standalone' }}</div>
+      </div>
+    </div>
+    <div class="core-foot">
+      <div><div class="k">Upload</div><div class="v up">{{ icon('up', 'sm') }}<span data-core-up>{{ (metrics.rate_up or 0) | rate }}</span></div></div>
+      <div><div class="k">Download</div><div class="v down">{{ icon('down', 'sm') }}<span data-core-down>{{ (metrics.rate_down or 0) | rate }}</span></div></div>
+      <div><div class="k">Uptime</div><div class="v">{{ icon('clock', 'sm') }}<span data-core-uptime>{{ (snapshot.server.uptime_seconds if snapshot else 0) | duration if snapshot else '—' }}</span></div></div>
+    </div>
+  </div>
+
+  <div class="glass flush reveal" style="--i:5">
+    <div class="panel-head">
+      <h3>Live throughput</h3><span class="hint">last 2 minutes · 1 s resolution</span>
+      <div class="actions legend"><span><i style="background: var(--a3)"></i>Download</span><span><i style="background: var(--a1)"></i>Upload</span></div>
+    </div>
+    <div class="panel-body">
+      <div class="chart-box" data-live-chart><canvas></canvas><div class="chart-tip" data-tip></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="grid two">
+  <div class="glass flush reveal" style="--i:6">
+    <div class="panel-head">
+      <h3>Network constellation</h3><span class="hint">clients → tunnel core → destinations, live</span>
+      <div class="actions"><span class="chip mono" data-topo-count>{{ sessions | length }} client(s)</span></div>
+    </div>
+    <div class="topo" data-topology>
+      <canvas></canvas>
+      <div class="empty-topo" data-topo-empty {% if sessions %}hidden{% endif %}>No client is connected right now.<br>Start <code>client.py</code> and watch it appear here.</div>
+    </div>
+  </div>
+
+  <div class="glass reveal" style="--i:7">
+    <div class="panel-head"><h3>Security posture</h3><span class="hint">transport &amp; access</span></div>
+    <div class="panel-body">
+      <ul class="feed">
+        <li class="tone-success"><span class="f-ico">{{ icon('key', 'sm') }}</span><span class="f-msg">{{ 'Authenticated encryption' if cipher_suite == 'aead' else 'Legacy Caesar cipher' }}<small>{{ 'DH-2048 · HKDF-SHA256 · SHAKE256 · BLAKE2b-MAC' if cipher_suite == 'aead' else 'not confidential — for demos only' }}</small></span><span class="chip {{ 'ok' if cipher_suite == 'aead' else 'warn' }}">{{ 'on' if cipher_suite == 'aead' else 'weak' }}</span></li>
+        <li class="tone-info"><span class="f-ico">{{ icon('shield-check', 'sm') }}</span><span class="f-msg">Handshakes<small>PSK-authenticated, forward secret</small></span><span class="chip mono ok" data-counter="handshakes">{{ counters.handshakes or 0 }}</span></li>
+        <li class="tone-alert"><span class="f-ico">{{ icon('alert', 'sm') }}</span><span class="f-msg">Rejected handshakes<small>wrong PSK / v1 clients / garbage</small></span><span class="chip mono {{ 'bad' if counters.handshake_failures else '' }}" data-counter="handshake_failures">{{ counters.handshake_failures or 0 }}</span></li>
+        <li class="tone-alert"><span class="f-ico">{{ icon('lock', 'sm') }}</span><span class="f-msg">Failed tunnel logins<small>lockout after {{ auth_max_failures }} tries</small></span><span class="chip mono {{ 'warn' if counters.auth_failures else '' }}" data-counter="auth_failures">{{ counters.auth_failures or 0 }}</span></li>
+        <li class="tone-info"><span class="f-ico">{{ icon('traffic', 'sm') }}</span><span class="f-msg">Keep-alive<small>dead peers dropped automatically</small></span><span class="chip mono" data-counter="heartbeat_timeouts">{{ counters.heartbeat_timeouts or 0 }} drop(s)</span></li>
+        <li class="tone-info"><span class="f-ico">{{ icon('layers', 'sm') }}</span><span class="f-msg">Fragmentation<small>frames &gt; {{ snapshot.server.fragment_size if snapshot else 4096 }} B are split &amp; reassembled</small></span><span class="chip mono a1">user-space</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="grid insights">
+  <div class="glass a-dest reveal" style="--i:8">
+    <div class="panel-head"><h3>Top destinations</h3><span class="hint">24 h, by flows</span></div>
+    <div class="panel-body">
+      <div class="bars" data-top-destinations>
+        {% set top_max = (summary.top_destinations | map(attribute='flows') | max) if summary.top_destinations else 1 %}
+        {% for row in summary.top_destinations %}
+        <div class="bar-row">
+          {{ glyph(row.destination) }}
+          <div><div class="label"><span>{{ row.destination }}</span>{% if row.blocked %}<span class="chip bad">{{ row.blocked }} blocked</span>{% endif %}</div>
+          <div class="bar-track"><div class="bar-fill {{ 'bad' if row.blocked and row.blocked == row.flows }}" style="width: {{ (row.flows / top_max * 100) | round(1) }}%"></div></div></div>
+          <span class="count">{{ row.flows }}</span>
+        </div>
+        {% else %}
+        {{ empty('No traffic yet', 'Destinations appear as soon as clients browse.', 'globe') }}
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="glass a-proto reveal" style="--i:9">
+    <div class="panel-head"><h3>Protocol mix</h3><span class="hint">24 h</span></div>
+    <div class="panel-body">
+      <div class="donut-wrap" data-protocols='{{ summary.protocols | tojson }}'>
+        <svg class="donut" viewBox="0 0 120 120" data-donut></svg>
+        <div class="donut-legend" data-donut-legend></div>
+      </div>
+      <div class="divider" style="margin:20px 0 16px"></div>
+      <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px">
+        {% set stream_total = (snapshot.sessions | map(attribute='streams') | map(attribute='active') | sum) if snapshot else 0 %}
+        <div><div class="eyebrow">Mux streams</div><div class="num" style="font-size:20px;font-weight:600;margin-top:2px" data-mux-streams>{{ stream_total if snapshot else '—' }}</div></div>
+        <div><div class="eyebrow">TUN flow table</div><div class="num" style="font-size:20px;font-weight:600;margin-top:2px" data-conn-table>{{ snapshot.connection_table if snapshot else '—' }}</div></div>
+        <div><div class="eyebrow">Virtual IPs in use</div><div class="num" style="font-size:20px;font-weight:600;margin-top:2px" data-ip-pool>{{ (snapshot.ip_pool.in_use ~ ' / ' ~ snapshot.ip_pool.capacity) if snapshot else '—' }}</div></div>
+        <div><div class="eyebrow">Login lockouts</div><div class="num" style="font-size:20px;font-weight:600;margin-top:2px" data-lockouts>{{ snapshot.auth_lockouts if snapshot else 0 }}</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="glass a-hours reveal" style="--i:10">
+    <div class="panel-head"><h3>New flows per hour</h3><span class="hint">last 24 h · local time</span>
+      <span class="actions legend"><span><i style="background: linear-gradient(var(--a1), var(--a2))"></i>flows</span></span></div>
+    <div class="panel-body">
+      <div class="hours tall" data-hours='{{ summary.per_hour | tojson }}'></div>
+      <div class="hours-axis"><span>-24h</span><span>-18h</span><span>-12h</span><span>-6h</span><span>now</span></div>
+    </div>
+  </div>
+
+  <div class="glass a-feed reveal" style="--i:11">
+    <div class="panel-head"><h3>Live activity</h3><span class="actions"><a class="btn ghost sm" href="{{ url_for('admin_events') }}">View all{{ icon('chevron', 'sm') }}</a></span></div>
+    <div class="panel-body" style="padding-top:8px">
+      <ul class="feed" data-feed data-last-event="{{ events[0].id if events else 0 }}">
+        {% for e in events[:9] %}
+        <li class="tone-{{ e.level }}"><span class="f-ico">{{ event_icon(e.category, e.level) }}</span><span class="f-msg">{{ e.message }}{% if e.actor %}<small>by {{ e.actor }}</small>{% endif %}</span>{{ when(e.timestamp) }}</li>
+        {% else %}
+        <li style="display:block">{{ empty('Quiet for now', 'Connections, logins and admin actions will stream in here.', 'activity') }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+</section>
+
+<script type="application/json" id="boot">{{ {'snapshot': snapshot, 'summary': summary, 'counts': counts} | tojson }}</script>
+{% endblock %}

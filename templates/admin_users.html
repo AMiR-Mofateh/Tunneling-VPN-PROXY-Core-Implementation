@@ -1,111 +1,135 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, avatar, when, status_chip, ring, empty, csrf, mode_chip with context %}
 {% block content %}
+{% set total_users = users | length %}
+{% set online_ids = live_by_user.keys() | list %}
+<div class="row wrap">
+  <div class="input-icon" style="width:320px">{{ icon('search', 'sm') }}<input class="input" type="search" placeholder="Filter users by name, role or status" data-card-filter="[data-user-card]"></div>
+  <span class="chip ok"><span class="dot"></span>{{ users | selectattr('status', 'equalto', 'active') | list | length }} active</span>
+  <span class="chip bad">{{ users | selectattr('status', 'equalto', 'blocked') | list | length }} blocked</span>
+  <span class="chip warn">{{ users | selectattr('status', 'equalto', 'exhausted') | list | length }} out of quota</span>
+  <span class="chip a1">{{ online_ids | length }} online now</span>
+  <span class="spacer"></span>
+  <button class="btn primary" type="button" data-drawer-open="new-user">{{ icon('user-plus', 'sm') }}New user</button>
+</div>
 
-<div class="two-col">
-  <div>
-    <div class="table-wrap">
-      <div class="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>User</th>
-            <th>Status</th>
-            <th>Quota</th>
-            <th>Rate limit</th>
-            <th>Password</th>
-            <th>Created</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for u in users %}
-          <tr>
-            <td>
-              <div class="cell-stack">
-                <span class="main-value">{{ u.username }}</span>
-                <span class="pill {{ 'pill-admin' if u.role == 'admin' else 'pill-user' }}">{{ u.role }}</span>
-              </div>
-            </td>
-            <td>
-              <div class="cell-stack">
-                {% if u.status == 'active' %}<span class="pill pill-active">Active</span>
-                {% elif u.status == 'blocked' %}<span class="pill pill-blocked">Blocked</span>
-                {% else %}<span class="pill pill-exhausted">Exhausted</span>{% endif %}
-                <form class="inline-form" method="POST" action="{{ url_for('admin_set_user_status', user_id=u.id) }}">
-                  <input type="hidden" name="status" value="{{ 'blocked' if u.status != 'blocked' else 'active' }}">
-                  <button type="submit" class="btn btn-sm {{ 'btn-danger' if u.status != 'blocked' else '' }}">
-                    {{ 'Block' if u.status != 'blocked' else 'Unblock' }}
-                  </button>
-                </form>
-              </div>
-            </td>
-            <td>
-              <div class="cell-stack" style="min-width: 170px;">
-                {% if u.quota_total_bytes and u.quota_total_bytes > 0 %}
-                  <span class="mono main-value">{{ u.quota_used_bytes | filesize }} / {{ u.quota_total_bytes | filesize }}</span>
-                  {% set pct = (u.quota_used_bytes / u.quota_total_bytes * 100) if u.quota_total_bytes else 0 %}
-                  <div class="progress-track"><div class="progress-fill {{ 'warn' if pct >= 85 }}" style="width: {{ [pct, 100] | min }}%;"></div></div>
-                {% else %}
-                  <span class="dim">Unlimited</span>
-                {% endif %}
-                <form class="inline-form" method="POST" action="{{ url_for('admin_add_quota', user_id=u.id) }}">
-                  <input type="number" name="extra_gb" min="0.5" step="0.5" placeholder="GB" required>
-                  <button type="submit" class="btn btn-sm">+ Add</button>
-                </form>
-              </div>
-            </td>
-            <td>
-              <div class="cell-stack" style="min-width: 150px;">
-                <span class="mono main-value">{% if u.rate_limit_bps %}{{ (u.rate_limit_bps / 1024) | round(0) | int }} KB/s{% else %}Unlimited{% endif %}</span>
-                <form class="inline-form" method="POST" action="{{ url_for('admin_set_rate_limit', user_id=u.id) }}">
-                  <input type="number" name="kbps" min="0" step="1" placeholder="KB/s, 0=∞">
-                  <button type="submit" class="btn btn-sm">Set</button>
-                </form>
-              </div>
-            </td>
-            <td>
-              <form class="inline-form" method="POST" action="{{ url_for('admin_reset_password', user_id=u.id) }}"
-                    onsubmit="return confirm('Reset the password for {{ u.username }}?');">
-                <input type="password" name="new_password" placeholder="New password" minlength="6" required style="width: 120px;">
-                <button type="submit" class="btn btn-sm">Reset</button>
-              </form>
-            </td>
-            <td class="dim">{{ u.created_at }}</td>
-          </tr>
-          {% else %}
-          <tr class="empty-row"><td colspan="6">No users yet.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+<div class="user-grid">
+{% for u in users %}
+  {% set limited = u.quota_total_bytes and u.quota_total_bytes > 0 %}
+  {% set pct = (u.quota_used_bytes / u.quota_total_bytes * 100) if limited else 0 %}
+  {% set live_sessions = live_by_user.get(u.id, []) %}
+  <article class="glass user-card" data-user-card data-search="{{ u.username }} {{ u.role }} {{ u.status }}" style="animation-delay: {{ loop.index0 * 50 }}ms">
+    <div class="head">
+      {{ avatar(u.username, 'lg', online=live_sessions | length > 0) }}
+      <div style="min-width:0"><b>{{ u.username }}</b><div class="row" style="gap:6px;margin-top:3px">{% if u.role == 'admin' %}<span class="chip a2">{{ icon('key', 'sm') }}admin</span>{% else %}<span class="chip">member</span>{% endif %}{{ status_chip(u.status) }}</div></div>
+    </div>
+    <div class="quota">
+      {% if limited %}{{ ring(pct) }}{% else %}{{ ring(0, inner='∞') }}{% endif %}
+      <div class="stat-list">
+        <div><div class="k">Quota</div><div class="v">{% if limited %}{{ u.quota_used_bytes | filesize }} / {{ u.quota_total_bytes | filesize }}{% else %}{{ u.quota_used_bytes | filesize }} · unlimited{% endif %}</div></div>
+        <div><div class="k">Speed cap</div><div class="v">{{ (u.rate_limit_bps | rate) if u.rate_limit_bps else 'Unlimited' }}</div></div>
+        <div><div class="k">Sessions</div><div class="v">{{ live_sessions | length }} live · {{ u.total_sessions }} total</div></div>
+        <div><div class="k">Last seen</div><div class="v">{{ when(u.last_seen_at) if u.last_seen_at else '—' }}</div></div>
       </div>
     </div>
-  </div>
-
-  <div class="card">
-    <div class="card-title">Create user</div>
-    <form method="POST" action="{{ url_for('admin_create_user') }}">
-      <div class="field">
-        <label for="new_username">Username</label>
-        <input type="text" id="new_username" name="username" required>
-      </div>
-      <div class="field">
-        <label for="new_password">Password</label>
-        <input type="text" id="new_password" name="password" required>
-      </div>
-      <div class="field-row">
-        <div class="field">
-          <label for="new_role">Role</label>
-          <select id="new_role" name="role">
-            <option value="user" selected>User</option>
-            <option value="admin">Admin</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="new_quota">Quota (GB)</label>
-          <input type="number" id="new_quota" name="quota_gb" min="0" step="0.5" placeholder="2">
-        </div>
-      </div>
-      <button type="submit" class="btn btn-primary btn-block">Create user</button>
-    </form>
-  </div>
+    <div class="row" style="padding-top:12px;border-top:1px dashed var(--line-2)">
+      <span class="muted" style="font-size:12px">since {{ when(u.created_at) }}</span>
+      <span class="spacer"></span>
+      <button class="btn sm" type="button" data-drawer-open="user-{{ u.id }}">{{ icon('settings', 'sm') }}Manage</button>
+    </div>
+  </article>
+{% else %}
+  {{ empty('No users yet', 'Create the first account with the New user button.', 'users') }}
+{% endfor %}
 </div>
+
+{# ---- drawers ---- #}
+<aside class="drawer" id="new-user" aria-label="Create user">
+  <div class="drawer-head"><span class="avatar lg" style="--h: 190">+</span><div><h3>New account</h3><div class="muted" style="font-size:12.5px">Works for the tunnel and this panel</div></div><span class="spacer"></span><button class="icon-btn" type="button" data-drawer-close>{{ icon('x') }}</button></div>
+  <form class="drawer-body" method="POST" action="{{ url_for('admin_create_user') }}">
+    {{ csrf() }}
+    <section>
+      <div class="field"><label for="new_username">Username</label><input class="input" id="new_username" name="username" required pattern="[A-Za-z0-9_.\-]{3,32}" placeholder="e.g. alice" autocomplete="off"><span class="help">3–32 characters: letters, digits, . _ -</span></div>
+      <div class="field"><label for="new_password">Password</label><div class="input-icon">{{ icon('key', 'sm') }}<input class="input" id="new_password" name="password" type="text" required minlength="4" autocomplete="new-password" data-strength-source></div><div class="strength" data-strength><i></i><i></i><i></i><i></i></div></div>
+      <div class="field-row" style="margin-top:14px">
+        <div class="field"><label for="new_role">Role</label><select class="input" id="new_role" name="role"><option value="user" selected>Member</option><option value="admin">Administrator</option></select></div>
+        <div class="field"><label for="new_quota">Quota (GB)</label><input class="input" id="new_quota" name="quota_gb" type="number" min="0" step="0.5" placeholder="2 (0 = ∞)"></div>
+      </div>
+      <div class="field"><label for="new_rate">Speed cap (KB/s)</label><input class="input" id="new_rate" name="rate_kbps" type="number" min="0" step="1" placeholder="{{ default_rate_kbps }} (0 = unlimited)"></div>
+    </section>
+    <button class="btn primary block" type="submit">{{ icon('user-plus', 'sm') }}Create user</button>
+  </form>
+</aside>
+
+{% for u in users %}
+{% set live_sessions = live_by_user.get(u.id, []) %}
+<aside class="drawer" id="user-{{ u.id }}" aria-label="Manage {{ u.username }}">
+  <div class="drawer-head">{{ avatar(u.username, 'lg', online=live_sessions | length > 0) }}<div><h3>{{ u.username }}</h3><div class="row" style="gap:6px;margin-top:4px">{{ status_chip(u.status) }}<span class="chip">{{ 'administrator' if u.role == 'admin' else 'member' }}</span></div></div><span class="spacer"></span><button class="icon-btn" type="button" data-drawer-close>{{ icon('x') }}</button></div>
+  <div class="drawer-body">
+    {% if live_sessions %}
+    <section>
+      <h4>{{ icon('sessions', 'sm') }}Live sessions</h4>
+      {% for s in live_sessions %}
+      <div class="row" style="margin-top:8px">{{ mode_chip(s.mode, s.mux) }}<span class="mono muted" style="font-size:12px">{{ s.virtual_ip or s.client_addr }}</span><span class="spacer"></span>
+        <form method="POST" action="{{ url_for('admin_kick_session', session_id=s.id) }}" data-confirm="Disconnect this session of {{ u.username }}?" data-confirm-label="Kick">{{ csrf() }}<input type="hidden" name="next" value="{{ url_for('admin_users') }}"><button class="btn danger sm" type="submit">{{ icon('power', 'sm') }}Kick</button></form></div>
+      {% endfor %}
+    </section>
+    {% endif %}
+
+    <section>
+      <h4>{{ icon('shield-check', 'sm') }}Access</h4>
+      <form method="POST" action="{{ url_for('admin_set_user_status', user_id=u.id) }}" class="row" {% if u.status != 'blocked' %}data-confirm="Block {{ u.username }}? Live sessions are disconnected immediately and new logins are refused." data-confirm-label="Block"{% endif %}>
+        {{ csrf() }}
+        <input type="hidden" name="status" value="{{ 'blocked' if u.status != 'blocked' else 'active' }}">
+        <span class="muted" style="font-size:12.5px">{{ 'Account can connect' if u.status == 'active' else ('Blocked by an administrator' if u.status == 'blocked' else 'Quota used up — add more below') }}</span>
+        <span class="spacer"></span>
+        {% if u.status != 'blocked' %}<button class="btn danger sm" type="submit">{{ icon('lock', 'sm') }}Block</button>{% else %}<button class="btn ok sm" type="submit">{{ icon('unlock', 'sm') }}Unblock</button>{% endif %}
+      </form>
+    </section>
+
+    <section>
+      <h4>{{ icon('gauge', 'sm') }}Data quota</h4>
+      <form method="POST" action="{{ url_for('admin_add_quota', user_id=u.id) }}">
+        {{ csrf() }}
+        <div class="row">
+          <input class="input" name="extra_gb" type="number" min="0.5" step="0.5" placeholder="GB to add" required style="flex:1">
+          <button class="btn sm" type="submit" style="height:40px">{{ icon('plus', 'sm') }}Add</button>
+        </div>
+        <div class="row" style="margin-top:8px">{% for gb in [1, 5, 10, 50] %}<button class="btn ghost sm" type="button" data-fill="extra_gb" data-value="{{ gb }}">+{{ gb }} GB</button>{% endfor %}</div>
+      </form>
+    </section>
+
+    <section>
+      <h4>{{ icon('bolt', 'sm') }}Speed cap <span class="spacer"></span><span class="chip mono a1" data-range-out>{{ ((u.rate_limit_bps // 1024) ~ ' KB/s') if u.rate_limit_bps else 'unlimited' }}</span></h4>
+      <form method="POST" action="{{ url_for('admin_set_rate_limit', user_id=u.id) }}">
+        {{ csrf() }}
+        <input class="range" type="range" min="0" max="10240" step="64" value="{{ (u.rate_limit_bps // 1024) if u.rate_limit_bps else 0 }}" data-range-for="kbps-{{ u.id }}">
+        <div class="row" style="margin-top:12px">
+          <input class="input" id="kbps-{{ u.id }}" name="kbps" type="number" min="0" step="1" value="{{ (u.rate_limit_bps // 1024) if u.rate_limit_bps else 0 }}" style="flex:1">
+          <button class="btn sm" type="submit" style="height:40px">Apply live</button>
+        </div>
+        <div class="help muted" style="font-size:11.5px;margin-top:6px">KB/s, applied to upload and download separately · 0 = unlimited · connected sessions update instantly</div>
+      </form>
+    </section>
+
+    <section>
+      <h4>{{ icon('key', 'sm') }}Reset password</h4>
+      <form method="POST" action="{{ url_for('admin_reset_password', user_id=u.id) }}" class="row" data-confirm="Reset the password of {{ u.username }}?" data-confirm-label="Reset" data-confirm-tone="info">
+        {{ csrf() }}
+        <input class="input" name="new_password" type="password" minlength="6" required placeholder="New password (6+ chars)" style="flex:1" autocomplete="new-password">
+        <button class="btn sm" type="submit" style="height:40px">Reset</button>
+      </form>
+    </section>
+
+    <section class="danger-zone">
+      <h4 style="color:var(--bad)">{{ icon('trash', 'sm') }}Danger zone</h4>
+      <form method="POST" action="{{ url_for('admin_delete_user', user_id=u.id) }}" class="row" data-confirm="Delete {{ u.username }} permanently? Their sessions, traffic history and personal firewall rules are removed too." data-confirm-label="Delete forever">
+        {{ csrf() }}
+        <span class="muted" style="font-size:12.5px">Deletes the account and all of its history.</span><span class="spacer"></span>
+        <button class="btn danger sm" type="submit" {{ 'disabled' if u.id == g.user.id }}>Delete user</button>
+      </form>
+    </section>
+  </div>
+</aside>
+{% endfor %}
 {% endblock %}

@@ -1,90 +1,133 @@
+{% from "_macros.html" import icon, avatar with context %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-accent="aurora">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}{{ page_title }}{% endblock %} · VPN Control</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>{% block title %}{{ page_title }}{% endblock %} · Aurora VPN</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/aurora.css') }}">
 </head>
-<body>
-<div class="shell">
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-mark">
-        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
-      </div>
-      <div class="brand-text">VPN Control</div>
-    </div>
+<body data-page="{{ active_nav }}" data-role="{{ g.user.role if g.user else '' }}" data-live="{{ 'on' if live_mode else 'off' }}">
+{% include "_icons.html" %}
+<div class="aurora-bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
 
+<div class="app">
+  <aside class="rail" aria-label="Main navigation">
+    <a class="brand" href="{{ url_for('index') }}">
+      <span class="brand-mark"><svg viewBox="0 0 24 24"><use href="#i-logo"/></svg></span>
+      <span class="brand-text">
+        <span class="brand-name">Aurora VPN</span><br>
+        <span class="brand-sub">control <b>v{{ app_version }}</b></span>
+      </span>
+    </a>
+
+    {% if g.user and g.user.role == 'admin' %}
+    <div class="nav-label">Operate</div>
+    <a class="nav-item {{ 'active' if active_nav == 'overview' }}" href="{{ url_for('admin_overview') }}">{{ icon('overview') }}Overview<span class="kbd">G O</span></a>
+    <a class="nav-item {{ 'active' if active_nav == 'sessions' }}" href="{{ url_for('admin_sessions') }}">{{ icon('sessions') }}Sessions<span class="nav-badge" data-live-count hidden>0</span></a>
+    <a class="nav-item {{ 'active' if active_nav == 'traffic' }}" href="{{ url_for('admin_traffic') }}">{{ icon('traffic') }}Traffic<span class="kbd">G T</span></a>
+    <div class="nav-label">Control</div>
+    <a class="nav-item {{ 'active' if active_nav == 'users' }}" href="{{ url_for('admin_users') }}">{{ icon('users') }}Users<span class="kbd">G U</span></a>
+    <a class="nav-item {{ 'active' if active_nav == 'firewall' }}" href="{{ url_for('admin_firewall') }}">{{ icon('firewall') }}Firewall<span class="kbd">G F</span></a>
+    <a class="nav-item {{ 'active' if active_nav == 'activity' }}" href="{{ url_for('admin_events') }}">{{ icon('activity') }}Activity<span class="kbd">G A</span></a>
+    {% endif %}
     {% if g.user %}
-    <div class="nav-group">
-      <div class="nav-label">Admin</div>
-      {% if g.user.role == 'admin' %}
-      <a class="nav-item {{ 'active' if active_nav == 'sessions' }}" href="{{ url_for('admin_sessions') }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.2 6h7.6M7.6 7.8L16 16.2"/></svg>
-        Active Sessions
-      </a>
-      <a class="nav-item {{ 'active' if active_nav == 'traffic' }}" href="{{ url_for('admin_traffic') }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-7 4 14 2-7h6"/></svg>
-        Traffic Log
-      </a>
-      <a class="nav-item {{ 'active' if active_nav == 'users' }}" href="{{ url_for('admin_users') }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 5.2c1.4.5 2.4 1.8 2.4 3.3 0 1.5-1 2.8-2.4 3.3"/><path d="M18 14.3c2 .6 3.5 2.5 3.5 4.7"/></svg>
-        Users
-      </a>
-      <a class="nav-item {{ 'active' if active_nav == 'firewall' }}" href="{{ url_for('admin_firewall') }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/></svg>
-        Firewall
-      </a>
+    <div class="nav-label">Account</div>
+    <a class="nav-item {{ 'active' if active_nav == 'portal' }}" href="{{ url_for('portal') }}">{{ icon('portal') }}My account<span class="kbd">G M</span></a>
+    {% endif %}
+
+    <div class="rail-footer">
+      {% if g.user and g.user.role == 'admin' %}
+      <div class="pulse-card" id="rail-pulse">
+        <div class="row"><span class="label">Tunnel throughput</span><span class="chip {{ 'ok' if live_mode else 'warn' }} mono" data-rail-clients>{{ 'live' if live_mode else 'offline' }}</span></div>
+        <div class="value num" data-rail-rate>{{ '0 B/s' if live_mode else '—' }}</div>
+        <canvas data-rail-spark height="34"></canvas>
+      </div>
+      {% endif %}
+      {% if g.user %}
+      <div class="user-chip">
+        {{ avatar(g.user.username) }}
+        <span class="who"><b>{{ g.user.username }}</b><span>{{ 'Administrator' if g.user.role == 'admin' else 'Member' }}</span></span>
+        <a class="icon-btn sm" href="{{ url_for('logout') }}" title="Log out" aria-label="Log out">{{ icon('logout', 'sm') }}</a>
+      </div>
       {% endif %}
     </div>
-    <div class="nav-group">
-      <div class="nav-label">Account</div>
-      <a class="nav-item {{ 'active' if active_nav == 'portal' }}" href="{{ url_for('portal') }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c0-4.1 3.4-7.5 7.5-7.5s7.5 3.4 7.5 7.5"/></svg>
-        Usage &amp; Quota
-      </a>
-      <a class="nav-item" href="{{ url_for('logout') }}">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4H7a2 2 0 00-2 2v12a2 2 0 002 2h8"/><path d="M10 12h11m0 0l-3.5-3.5M21 12l-3.5 3.5"/></svg>
-        Log out
-      </a>
-    </div>
-
-    <div class="sidebar-footer">
-      <div class="user-chip">
-        <span class="dot"></span>
-        <span><b>{{ g.user.username }}</b> &middot; {{ 'Admin' if g.user.role == 'admin' else 'User' }}</span>
-      </div>
-    </div>
-    {% endif %}
   </aside>
 
-  <div class="main">
-    <div class="topbar">
-      <div class="topbar-row">
-        <div>
-          <h1>{{ page_title }}</h1>
-          {% if page_subtitle %}<div class="subtitle">{{ page_subtitle }}</div>{% endif %}
-        </div>
-        {% block topbar_actions %}{% endblock %}
+  <main class="main">
+    <header class="topbar">
+      <div class="titles">
+        <h1>{% block heading %}{{ page_title }}{% endblock %}</h1>
+        {% if page_subtitle %}<div class="subtitle">{{ page_subtitle }}</div>{% endif %}
       </div>
-      <div class="pulse-line"></div>
-    </div>
+      <div class="tools">
+        {% if g.user and g.user.role == 'admin' %}
+          {% if live_mode %}
+          <span class="live-pill" title="The panel is attached to the running VPN server"><span class="live-dot"></span><span data-live-label>Tunnel online</span></span>
+          {% else %}
+          <span class="live-pill off" title="Started without server.py: live telemetry and Kick are unavailable"><span class="live-dot"></span>Standalone panel</span>
+          {% endif %}
+        {% endif %}
+        <button class="palette-trigger" type="button" data-palette-open>{{ icon('search', 'sm') }}Search or jump to…<span class="kbd">Ctrl K</span></button>
+        <span class="clock num" data-clock>--:--:--</span>
+        <button class="icon-btn" type="button" data-accent-cycle title="Switch accent theme" aria-label="Switch accent theme">{{ icon('palette') }}</button>
+      </div>
+    </header>
 
     <div class="content">
       {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-          {% for category, message in messages %}
-            <div class="flash flash-{{ category }}">{{ message }}</div>
-          {% endfor %}
-        {% endif %}
+        {% for category, message in messages %}
+          <div class="flash {{ category }}" data-flash="{{ category }}">{{ icon('check' if category == 'success' else 'alert', 'sm') }}{{ message }}</div>
+        {% endfor %}
       {% endwith %}
-
       {% block content %}{% endblock %}
     </div>
+  </main>
+</div>
+
+<div class="backdrop" data-backdrop></div>
+
+<div class="modal" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+  <div class="modal-icon" data-modal-icon>{{ icon('alert', 'lg') }}</div>
+  <h3 id="confirm-title">Are you sure?</h3>
+  <p data-modal-text>This action cannot be undone.</p>
+  <div class="row">
+    <button class="btn ghost" type="button" data-modal-cancel>Cancel</button>
+    <button class="btn danger" type="button" data-modal-confirm>Confirm</button>
   </div>
 </div>
+
+<div class="palette" id="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+  <div class="p-input">{{ icon('command') }}<input type="text" placeholder="Type a page, a user or an action…" autocomplete="off" spellcheck="false" data-palette-input></div>
+  <ul data-palette-list></ul>
+  <div class="p-foot"><span><span class="kbd">↑↓</span> navigate</span><span><span class="kbd">Enter</span> open</span><span><span class="kbd">Esc</span> close</span><span style="margin-left:auto">Aurora VPN v{{ app_version }} · protocol v{{ protocol_version }}</span></div>
+</div>
+
+<div class="toasts" aria-live="polite" data-toasts></div>
+
+<script type="application/json" id="palette-data">{{ {
+  'admin': is_admin,
+  'pages': ([
+    {'label': 'Overview', 'href': url_for('admin_overview'), 'icon': 'overview', 'group': 'Go to'},
+    {'label': 'Active sessions', 'href': url_for('admin_sessions'), 'icon': 'sessions', 'group': 'Go to'},
+    {'label': 'Traffic log', 'href': url_for('admin_traffic'), 'icon': 'traffic', 'group': 'Go to'},
+    {'label': 'Blocked traffic only', 'href': url_for('admin_traffic', status='blocked'), 'icon': 'ban', 'group': 'Go to'},
+    {'label': 'Users', 'href': url_for('admin_users'), 'icon': 'users', 'group': 'Go to'},
+    {'label': 'Create a user', 'href': url_for('admin_users') ~ '#new-user', 'icon': 'user-plus', 'group': 'Action'},
+    {'label': 'Firewall rules', 'href': url_for('admin_firewall'), 'icon': 'firewall', 'group': 'Go to'},
+    {'label': 'Trace a packet through the firewall', 'href': url_for('admin_firewall') ~ '#tracer', 'icon': 'route', 'group': 'Action'},
+    {'label': 'Activity / audit log', 'href': url_for('admin_events'), 'icon': 'activity', 'group': 'Go to'},
+    {'label': 'Export traffic log (CSV)', 'href': url_for('admin_traffic_csv'), 'icon': 'download', 'group': 'Action'},
+  ] if is_admin else []) + [
+    {'label': 'My account', 'href': url_for('portal'), 'icon': 'portal', 'group': 'Go to'},
+    {'label': 'Log out', 'href': url_for('logout'), 'icon': 'logout', 'group': 'Action'},
+  ],
+} | tojson }}</script>
+<script src="{{ url_for('static', filename='js/aurora.js') }}"></script>
+<script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+<script src="{{ url_for('static', filename='js/tunnel.js') }}"></script>
+<script src="{{ url_for('static', filename='js/pages.js') }}"></script>
 </body>
 </html>

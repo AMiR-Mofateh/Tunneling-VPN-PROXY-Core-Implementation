@@ -1,134 +1,116 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, avatar, when, status_chip, ring, empty, csrf, mode_chip with context %}
 {% block content %}
+{% set limited = user.quota_total_bytes and user.quota_total_bytes > 0 %}
+{% set pct = (user.quota_used_bytes / user.quota_total_bytes * 100) if limited else 0 %}
 
-<div class="stat-grid">
-  <div class="stat-core">
-    <div class="label">Account status</div>
-    <div class="value" style="font-size: 22px;">
-      {% if user.status == 'active' %}Active{% elif user.status == 'blocked' %}Blocked{% else %}Quota exhausted{% endif %}
-    </div>
-    <div class="hint">
-      {% if user.status == 'blocked' %}Contact your administrator to be unblocked.
-      {% elif user.status == 'exhausted' %}Request more quota below to reconnect.
-      {% else %}You can connect normally.{% endif %}
-    </div>
-  </div>
-
-  <div class="stat-core">
-    <div class="label">Data used</div>
-    {% if user.quota_total_bytes and user.quota_total_bytes > 0 %}
-      {% set pct = (user.quota_used_bytes / user.quota_total_bytes * 100) %}
-      <div class="value">{{ pct | round(1) }}%</div>
-      <div class="hint">{{ user.quota_used_bytes | filesize }} of {{ user.quota_total_bytes | filesize }}</div>
-      <div class="progress-track"><div class="progress-fill {{ 'warn' if pct >= 85 }}" style="width: {{ [pct, 100] | min }}%;"></div></div>
-    {% else %}
-      <div class="value" style="font-size: 22px;">Unlimited</div>
-      <div class="hint">{{ user.quota_used_bytes | filesize }} used so far</div>
-    {% endif %}
-  </div>
-
-  <div class="stat-core">
-    <div class="label">Speed limit</div>
-    <div class="value" style="font-size: 22px;">
-      {% if user.rate_limit_bps %}{{ (user.rate_limit_bps / 1024) | round(0) | int }} KB/s{% else %}Unlimited{% endif %}
-    </div>
-    <div class="hint">Applied independently to upload and download</div>
-  </div>
-</div>
-
-<div class="two-col">
+<section class="glass hero-portal reveal">
+  <div>{% if limited %}{{ ring(pct, 'xl', ((pct | round(0) | int) ~ '%<small>used</small>') | safe) }}{% else %}{{ ring(0, 'xl', '∞<small>unlimited</small>' | safe) }}{% endif %}</div>
   <div>
-    <div class="section">
-      <div class="section-head"><h2>Recent sessions</h2></div>
-      <div class="table-wrap">
+    <div class="row" style="gap:12px">{{ avatar(user.username, 'lg') }}<div><h2>Hi, {{ user.username }}</h2><div class="row" style="gap:6px;margin-top:4px">{{ status_chip(user.status) }}<span class="chip">{{ 'Administrator' if user.role == 'admin' else 'Member' }}</span></div></div></div>
+    <div class="facts">
+      <div><div class="k">Used</div><div class="v" data-me="used">{{ user.quota_used_bytes | filesize }}</div></div>
+      <div><div class="k">Quota</div><div class="v">{{ (user.quota_total_bytes | filesize) if limited else 'Unlimited' }}</div></div>
+      <div><div class="k">Left</div><div class="v">{{ ((user.quota_total_bytes - user.quota_used_bytes) if (user.quota_total_bytes > user.quota_used_bytes) else 0) | filesize if limited else '∞' }}</div></div>
+      <div><div class="k">Speed cap</div><div class="v">{{ (user.rate_limit_bps | rate) if user.rate_limit_bps else 'Unlimited' }}</div></div>
+    </div>
+  </div>
+  <div style="align-self:start">
+    <div class="conn-state {{ 'on' if live_sessions }}" data-conn-state>
+      <span class="live-dot" {% if not live_sessions %}style="animation:none;opacity:.5"{% endif %}></span>
+      <span data-conn-label>{% if live_sessions %}Connected · {{ live_sessions | length }} session(s){% else %}Not connected{% endif %}</span>
+    </div>
+    <div class="facts" style="justify-content:flex-end">
+      <div><div class="k">Down now</div><div class="v" style="color:var(--a3)" data-me="down">{{ ((live_sessions | map(attribute='traffic') | map(attribute='rate_down') | sum) if live_sessions else 0) | rate }}</div></div>
+      <div><div class="k">Up now</div><div class="v" style="color:var(--a1)" data-me="up">{{ ((live_sessions | map(attribute='traffic') | map(attribute='rate_up') | sum) if live_sessions else 0) | rate }}</div></div>
+    </div>
+  </div>
+</section>
+
+{% if user.status == 'exhausted' %}<div class="flash warn">{{ icon('alert', 'sm') }}Your data quota is used up — pick a data pack below and reconnect, nothing else to change.</div>{% endif %}
+{% if user.status == 'blocked' %}<div class="flash error">{{ icon('lock', 'sm') }}This account is blocked by an administrator.</div>{% endif %}
+
+<section class="grid two">
+  <div class="stack">
+    <div class="glass reveal" style="--i:1">
+      <div class="panel-head"><h3>{{ icon('terminal') }} Connect a device</h3><span class="hint">copy, paste, done</span></div>
+      <div class="panel-body">
+        <div class="segmented tabs" data-tabs>
+          <button type="button" class="on" data-tab="proxy">{{ icon('layers', 'sm') }}Proxy (any OS)</button>
+          <button type="button" data-tab="tun">{{ icon('globe', 'sm') }}Full tunnel (Linux)</button>
+        </div>
+        <div data-tab-panel="proxy">
+          <div class="cmd"><span class="prompt">$</span><code>python3 client.py --mode proxy --server {{ server_endpoint.split(':')[0] }} --username {{ user.username }}</code><button class="icon-btn sm" type="button" data-copy title="Copy">{{ icon('copy', 'sm') }}</button></div>
+          <div class="cmd" style="margin-top:10px"><span class="prompt">$</span><code>curl --socks5-hostname 127.0.0.1:1080 https://example.com</code><button class="icon-btn sm" type="button" data-copy title="Copy">{{ icon('copy', 'sm') }}</button></div>
+          <p class="muted" style="font-size:12.5px;margin:12px 0 0">One encrypted tunnel carries every connection (multiplexed). Point your browser's SOCKS5 proxy at <code>127.0.0.1:1080</code> with "proxy DNS" enabled.</p>
+        </div>
+        <div data-tab-panel="tun" hidden>
+          <div class="cmd"><span class="prompt">#</span><code>sudo python3 client.py --mode tun --server {{ server_endpoint.split(':')[0] }} --username {{ user.username }}</code><button class="icon-btn sm" type="button" data-copy title="Copy">{{ icon('copy', 'sm') }}</button></div>
+          <p class="muted" style="font-size:12.5px;margin:12px 0 0">Routes all of the machine's traffic through <code>tun0</code>. Reconnects by itself if the network drops.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass flush reveal" style="--i:2">
+      <div class="panel-head"><h3>Recent sessions</h3></div>
+      <div class="panel-body" style="padding:12px 0 0">
         <div class="table-scroll">
-        <table>
-          <thead><tr><th>Mode</th><th>Started</th><th>Ended</th><th>Upload</th><th>Download</th><th>Status</th></tr></thead>
+        <table class="data">
+          <thead><tr><th>Mode</th><th>Started</th><th>Ended</th><th class="num">Upload</th><th class="num">Download</th><th>Status</th></tr></thead>
           <tbody>
-            {% for s in sessions %}
+          {% for s in sessions %}
             <tr>
-              <td><span class="pill pill-user">{{ 'TUN' if s.mode == 'tun' else 'PROXY' }}</span></td>
-              <td class="dim">{{ s.start_time }}</td>
-              <td class="dim">{{ s.end_time or '—' }}</td>
-              <td class="mono">{{ s.bytes_up | filesize }}</td>
-              <td class="mono">{{ s.bytes_down | filesize }}</td>
-              <td>
-                {% if s.status == 'active' %}<span class="pill pill-active">Active</span>
-                {% elif s.status == 'kicked' %}<span class="pill pill-blocked">Kicked</span>
-                {% else %}<span class="pill pill-user">Closed</span>{% endif %}
-              </td>
+              <td>{{ mode_chip(s.mode) }}</td>
+              <td>{{ when(s.start_time) }}</td>
+              <td>{{ when(s.end_time) }}</td>
+              <td class="num">{{ s.bytes_up | filesize }}</td>
+              <td class="num">{{ s.bytes_down | filesize }}</td>
+              <td>{% if s.status == 'active' %}<span class="chip ok"><span class="dot"></span>Live</span>{% elif s.status == 'kicked' %}<span class="chip bad">Kicked</span>{% else %}<span class="chip">{{ (s.close_reason or 'closed') | replace('_', ' ') }}</span>{% endif %}</td>
             </tr>
-            {% else %}
-            <tr class="empty-row"><td colspan="6">No sessions yet — connect the VPN client to see history here.</td></tr>
-            {% endfor %}
+          {% else %}
+            <tr><td colspan="6">{{ empty('No sessions yet', 'Connect with one of the commands above — it shows up here.', 'sessions') }}</td></tr>
+          {% endfor %}
           </tbody>
         </table>
         </div>
       </div>
     </div>
+  </div>
 
-    <div class="section">
-      <div class="section-head"><h2>Quota request history</h2></div>
-      <div class="table-wrap">
-        <div class="table-scroll">
-        <table>
-          <thead><tr><th>Date</th><th>Amount</th><th>Status</th></tr></thead>
-          <tbody>
-            {% for h in history %}
-            <tr>
-              <td class="dim">{{ h.timestamp }}</td>
-              <td class="mono">{{ h.requested_bytes | filesize }}</td>
-              <td><span class="pill pill-active">{{ h.status }}</span></td>
-            </tr>
-            {% else %}
-            <tr class="empty-row"><td colspan="3">No requests yet.</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
+  <div class="stack">
+    <div class="glass reveal" style="--i:3">
+      <div class="panel-head"><h3>{{ icon('sparkle') }} Data packs</h3><span class="hint">simulated purchase · applied instantly</span></div>
+      <div class="panel-body">
+        <div class="packs">
+          {% for gb, tag in [(1, 'top-up'), (5, 'best value'), (10, 'power user')] %}
+          <form method="POST" action="{{ url_for('portal_request_quota') }}">{{ csrf() }}<input type="hidden" name="extra_gb" value="{{ gb }}">
+            <button class="pack {{ 'featured' if gb == 5 }}" type="submit"><div class="gb">+{{ gb }}<small>GB</small></div><div class="tag">{{ tag }}</div></button>
+          </form>
+          {% endfor %}
         </div>
+        <form method="POST" action="{{ url_for('portal_request_quota') }}" class="row" style="margin-top:14px">
+          {{ csrf() }}
+          <input class="input" type="number" name="extra_gb" min="0.5" step="0.5" placeholder="Custom amount in GB" required style="flex:1">
+          <button class="btn primary" type="submit">{{ icon('plus', 'sm') }}Add</button>
+        </form>
+        {% if history %}
+        <div class="divider" style="margin:18px 0 10px"></div>
+        <div class="eyebrow" style="margin-bottom:8px">History</div>
+        {% for h in history[:5] %}<div class="row" style="font-size:12.5px;padding:5px 0"><span class="chip ok mono">+{{ h.requested_bytes | filesize }}</span><span class="spacer"></span>{{ when(h.timestamp) }}</div>{% endfor %}
+        {% endif %}
       </div>
     </div>
-  </div>
 
-  <div class="card">
-    <div class="card-title">Request more quota</div>
-    <p class="muted" style="margin-top: -6px; margin-bottom: 14px;">
-      This is a simulated purchase — requests are approved automatically and applied right away, no client-side changes needed.
-    </p>
-    <div class="btn-group" style="margin-bottom: 14px;">
-      <form method="POST" action="{{ url_for('portal_request_quota') }}"><input type="hidden" name="extra_gb" value="1"><button class="btn" type="submit">+1 GB</button></form>
-      <form method="POST" action="{{ url_for('portal_request_quota') }}"><input type="hidden" name="extra_gb" value="5"><button class="btn" type="submit">+5 GB</button></form>
-      <form method="POST" action="{{ url_for('portal_request_quota') }}"><input type="hidden" name="extra_gb" value="10"><button class="btn" type="submit">+10 GB</button></form>
+    <div class="glass reveal" style="--i:4">
+      <div class="panel-head"><h3>{{ icon('key') }} Change password</h3></div>
+      <form class="panel-body" method="POST" action="{{ url_for('portal_change_password') }}">
+        {{ csrf() }}
+        <div class="field"><label for="current_password">Current password</label><input class="input" type="password" id="current_password" name="current_password" required autocomplete="current-password"></div>
+        <div class="field"><label for="new_password">New password</label><input class="input" type="password" id="new_password" name="new_password" required minlength="6" autocomplete="new-password" data-strength-source><div class="strength" data-strength><i></i><i></i><i></i><i></i></div></div>
+        <div class="field"><label for="confirm_password">Confirm new password</label><input class="input" type="password" id="confirm_password" name="confirm_password" required minlength="6" autocomplete="new-password"></div>
+        <button type="submit" class="btn block" style="margin-top:16px">Update password</button>
+      </form>
     </div>
-    <form method="POST" action="{{ url_for('portal_request_quota') }}">
-      <div class="field">
-        <label for="extra_gb">Custom amount (GB)</label>
-        <input type="number" id="extra_gb" name="extra_gb" min="0.5" step="0.5" placeholder="e.g. 3.5">
-      </div>
-      <button type="submit" class="btn btn-primary btn-block">Request quota</button>
-    </form>
   </div>
-</div>
-
-<div class="two-col" style="margin-top: 20px;">
-  <div></div>
-  <div class="card">
-    <div class="card-title">Change password</div>
-    <form method="POST" action="{{ url_for('portal_change_password') }}">
-      <div class="field">
-        <label for="current_password">Current password</label>
-        <input type="password" id="current_password" name="current_password" required autocomplete="current-password">
-      </div>
-      <div class="field">
-        <label for="new_password">New password</label>
-        <input type="password" id="new_password" name="new_password" required minlength="6" autocomplete="new-password">
-      </div>
-      <div class="field">
-        <label for="confirm_password">Confirm new password</label>
-        <input type="password" id="confirm_password" name="confirm_password" required minlength="6" autocomplete="new-password">
-      </div>
-      <button type="submit" class="btn btn-block">Update password</button>
-    </form>
-  </div>
-</div>
+</section>
 {% endblock %}

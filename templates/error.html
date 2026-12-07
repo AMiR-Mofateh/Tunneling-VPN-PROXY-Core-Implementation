@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon with context %}
+{% set page_title = code ~ '' %}
+{% block title %}{{ code }}{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block content %}
+<div class="error-wrap">
+  <div>
+    <div class="error-code grad-text">{{ code }}</div>
+    <h2 style="margin-top:8px">{{ title }}</h2>
+    <p class="muted">{{ message }}</p>
+    <a class="btn primary" href="{{ url_for('index') }}">{{ icon('overview', 'sm') }}Back to the panel</a>
+  </div>
+</div>
+{% endblock %}

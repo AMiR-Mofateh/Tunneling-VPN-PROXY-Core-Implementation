@@ -1,82 +1,84 @@
 {% extends "base.html" %}
+{% from "_macros.html" import icon, avatar, when, empty, csrf with context %}
+{% macro rule_target(r) -%}
+{%- set parts = [] -%}
+{%- if r.dest_domain %}{% set _ = parts.append(r.dest_domain) %}{% endif -%}
+{%- if r.dest_ip %}{% set _ = parts.append(r.dest_ip) %}{% endif -%}
+{%- if r.dest_port is not none %}{% set _ = parts.append(':' ~ r.dest_port ~ (('-' ~ r.dest_port_end) if r.dest_port_end else '')) %}{% endif -%}
+{{ parts | join(' ') if parts else 'anything' }}
+{%- endmacro %}
+{% macro rule_step(r, idx) -%}
+<div class="chain-step" data-rule-id="{{ r.id }}">
+  <span class="idx">#{{ r.id }}</span>
+  <div class="what"><b>{{ rule_target(r) }}</b><span>{{ ('only ' ~ (r.username or ('user #' ~ r.user_id))) if r.scope == 'user' else 'every user' }}{{ (' · ' ~ r.note) if r.note }}</span></div>
+  <div class="row">
+    {% if r.action == 'block' %}<span class="chip bad">{{ icon('ban', 'sm') }}BLOCK</span>{% else %}<span class="chip ok">{{ icon('check', 'sm') }}ACCEPT</span>{% endif %}
+    <form method="POST" action="{{ url_for('admin_delete_firewall_rule', rule_id=r.id) }}" data-confirm="Delete rule #{{ r.id }}? The change applies to the very next packet." data-confirm-label="Delete">{{ csrf() }}<button class="icon-btn sm" type="submit" title="Delete rule">{{ icon('trash', 'sm') }}</button></form>
+  </div>
+</div>
+{%- endmacro %}
 {% block content %}
+<section class="grid two">
+  <div class="stack">
+    <div class="glass">
+      <div class="panel-head"><h3>Evaluation chain</h3><span class="hint">top to bottom · first match decides</span><span class="actions chip mono">{{ rules | length }} rule(s)</span></div>
+      <div class="panel-body">
+        <div class="chain" data-chain>
+          {% if user_rules %}<div class="eyebrow" style="margin:0 0 10px">Per-user exceptions · checked first</div>{% endif %}
+          {% for r in user_rules %}{{ rule_step(r, loop.index) }}{% endfor %}
+          {% if global_rules %}<div class="eyebrow" style="margin:{{ '22px' if user_rules else '0' }} 0 10px">Global rules</div>{% endif %}
+          {% for r in global_rules %}{{ rule_step(r, loop.index) }}{% endfor %}
+          <div class="chain-step default" data-rule-id="default" {% if rules %}style="margin-top:18px"{% endif %}>
+            <span class="idx">{{ icon('check', 'sm') }}</span>
+            <div class="what"><b>default policy</b><span>nothing matched → the packet is forwarded</span></div>
+            <span class="chip ok">ACCEPT</span>
+          </div>
+        </div>
+      </div>
+    </div>
 
-<div class="two-col">
-  <div>
-    <div class="table-wrap">
-      <div class="table-scroll">
-      <table>
-        <thead>
-          <tr>
-            <th>Scope</th>
-            <th>Destination IP</th>
-            <th>Port</th>
-            <th>Action</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for r in rules %}
-          <tr>
-            <td>
-              {% if r.scope == 'global' %}<span class="pill pill-user">Global</span>
-              {% else %}<span class="pill pill-admin">{{ r.username or ('user #' ~ r.user_id) }}</span>{% endif %}
-            </td>
-            <td class="mono">{{ r.dest_ip or 'any' }}</td>
-            <td class="mono dim">{{ r.dest_port if r.dest_port is not none else 'any' }}</td>
-            <td>
-              {% if r.action == 'block' %}<span class="pill pill-blocked">Block</span>
-              {% else %}<span class="pill pill-active">Accept</span>{% endif %}
-            </td>
-            <td>
-              <form method="POST" action="{{ url_for('admin_delete_firewall_rule', rule_id=r.id) }}"
-                    onsubmit="return confirm('Delete this rule?');">
-                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-              </form>
-            </td>
-          </tr>
-          {% else %}
-          <tr class="empty-row"><td colspan="5">No firewall rules defined — all traffic is currently allowed.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <div class="glass" id="tracer">
+      <div class="panel-head"><h3>{{ icon('route') }} Packet tracer</h3><span class="hint">simulate a destination for a user and watch the chain decide</span></div>
+      <div class="panel-body">
+        <form class="row wrap" data-tracer>
+          <select class="input" name="user_id" style="width:160px" required>{% for u in users %}<option value="{{ u.id }}">{{ u.username }}</option>{% endfor %}</select>
+          <input class="input" name="dest" placeholder="IP or domain, e.g. 1.1.1.1 / instagram.com" required style="flex:1;min-width:220px">
+          <input class="input" name="port" type="number" min="1" max="65535" placeholder="port" value="443" style="width:100px">
+          <button class="btn primary" type="submit">{{ icon('bolt', 'sm') }}Trace</button>
+        </form>
+        <div class="packet-lane" style="margin-top:16px" data-lane><span class="pkt"></span></div>
+        <div class="verdict" style="margin-top:14px" data-verdict hidden>
+          <span class="v-ico" data-verdict-icon>{{ icon('check', 'lg') }}</span>
+          <div><h4 data-verdict-title>—</h4><p data-verdict-text></p></div>
+        </div>
       </div>
     </div>
   </div>
 
-  <div class="card">
-    <div class="card-title">Add rule</div>
-    <form method="POST" action="{{ url_for('admin_create_firewall_rule') }}" id="rule-form">
-      <div class="field">
-        <label for="scope">Scope</label>
-        <select id="scope" name="scope" onchange="document.getElementById('user-field').style.display = this.value === 'user' ? 'block' : 'none';">
-          <option value="global" selected>Global (whole network)</option>
-          <option value="user">One specific user</option>
-        </select>
+  <div class="glass" id="new-rule">
+    <div class="panel-head"><h3>Add a rule</h3><span class="hint">takes effect on the next packet</span></div>
+    <form class="panel-body" method="POST" action="{{ url_for('admin_create_firewall_rule') }}" data-rule-form>
+      {{ csrf() }}
+      <div class="field"><span class="label">Action</span>
+        <div class="segmented">
+          <label><input type="radio" name="action" value="block" checked><span>{{ icon('ban', 'sm') }}Block</span></label>
+          <label><input type="radio" name="action" value="accept"><span>{{ icon('check', 'sm') }}Accept (exception)</span></label>
+        </div>
       </div>
-      <div class="field" id="user-field" style="display: none;">
-        <label for="user_id">User</label>
-        <select id="user_id" name="user_id">
-          {% for u in users %}<option value="{{ u.id }}">{{ u.username }}</option>{% endfor %}
-        </select>
+      <div class="field"><span class="label">Applies to</span>
+        <div class="segmented">
+          <label><input type="radio" name="scope" value="global" checked data-scope><span>{{ icon('globe', 'sm') }}Everyone</span></label>
+          <label><input type="radio" name="scope" value="user" data-scope><span>{{ icon('portal', 'sm') }}One user</span></label>
+        </div>
       </div>
-      <div class="field">
-        <label for="dest_ip">Destination IP</label>
-        <input type="text" id="dest_ip" name="dest_ip" placeholder="e.g. 93.184.216.34 (leave blank = any)">
-      </div>
-      <div class="field">
-        <label for="dest_port">Destination port</label>
-        <input type="number" id="dest_port" name="dest_port" min="1" max="65535" placeholder="e.g. 443 (leave blank = any)">
-      </div>
-      <div class="field">
-        <label for="action">Action</label>
-        <select id="action" name="action">
-          <option value="block" selected>Block</option>
-          <option value="accept">Accept</option>
-        </select>
-      </div>
-      <button type="submit" class="btn btn-primary btn-block">Add rule</button>
+      <div class="field" data-user-field hidden><label for="user_id">User</label><select class="input" id="user_id" name="user_id">{% for u in users %}<option value="{{ u.id }}">{{ u.username }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="dest_domain">Domain</label><div class="input-icon">{{ icon('globe', 'sm') }}<input class="input" id="dest_domain" name="dest_domain" placeholder="instagram.com — subdomains included"></div></div>
+      <div class="field"><label for="dest_ip">IP address or network</label><div class="input-icon">{{ icon('server', 'sm') }}<input class="input" id="dest_ip" name="dest_ip" placeholder="93.184.216.34 or 10.0.0.0/8"></div></div>
+      <div class="field"><label for="dest_port">Port or range</label><input class="input" id="dest_port" name="dest_port" placeholder="443 or 6881-6889 (blank = any)" inputmode="numeric"></div>
+      <div class="field"><label for="note">Note</label><input class="input" id="note" name="note" maxlength="120" placeholder="Why does this rule exist?"></div>
+      <div class="help muted" style="font-size:11.5px;margin-top:12px">Fill at least one of domain / IP / port. Domains are matched from the SOCKS5 request in proxy mode and from sniffed DNS answers in TUN mode.</div>
+      <button class="btn primary block" type="submit" style="margin-top:16px">{{ icon('plus', 'sm') }}Add rule</button>
     </form>
   </div>
-</div>
+</section>
 {% endblock %}
