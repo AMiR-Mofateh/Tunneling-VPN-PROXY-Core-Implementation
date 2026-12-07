@@ -1,12 +1,11 @@
 # Test suite
 
-161 tests covering every module that doesn't require `root` / a real
-Linux `TUN` device / real `iptables` access. Run from the **repo root**
-(not from inside `tests/`):
+**303 tests** on Linux (293 on Windows/macOS, where the Linux-only `tun_manager`
+module is skipped as a whole). Run them from the **repo root** (not from inside
+`tests/`):
 
 ```bash
-pip install -r requirements.txt --break-system-packages
-pip install -r requirements-dev.txt --break-system-packages
+pip install -r requirements-dev.txt
 pytest
 ```
 
@@ -16,44 +15,73 @@ Or with coverage (if you also `pip install pytest-cov`):
 pytest --cov=. --cov-report=term-missing
 ```
 
+CI runs the suite on Ubuntu with Python 3.9, 3.10, 3.12 and 3.14 and on Windows
+with Python 3.13, then runs the real tunnel end to end (see below).
+
 ## What's covered
 
-| File | What's tested |
-|---|---|
-| `test_cipher.py` | Caesar-cipher roundtrip over all 256 byte values |
-| `test_protocol.py` | Length-prefix framing, partial-read reassembly, CONTROL vs DATA frame typing, `FrameStreamReader` |
-| `test_rate_limiter.py` | Token-bucket refill math, `consume` (blocking) vs `consume_or_drop` (policing), `_UnlimitedBucket` |
-| `test_database.py` | Password hashing/salting, quota accounting & exhaustion, sessions, traffic log, firewall rule storage, SQL-injection resistance |
-| `test_firewall.py` | Wildcard matching, user-scope-overrides-global priority, default-accept |
-| `test_dns_sniffer.py` | Hand-built raw DNS packets, including DNS name compression (RFC 1035 pointers) |
-| `test_server_core.py` | `VirtualIPPool` (incl. concurrent-thread race check), `ConnectionTable`, `_parse_ip_header`, session register/unregister/kick, live rate-limit updates, `_authenticate`, NAT/IP-forwarding command construction |
-| `test_proxy_server.py` | Server-side SOCKS5 handshake (RFC 1928) byte-for-byte, firewall enforcement in proxy mode, upstream-connect-failure handling |
-| `test_proxy_client.py` | Client-side relay helpers, half-close behaviour, control-message handling mid-relay |
-| `test_tun_manager.py` | `ioctl`/`ifreq` struct construction, `ip` command sequencing — with `os`/`fcntl`/`subprocess` mocked |
-| `test_routing.py` | Default-route parsing, tunnel route apply/revert command sequencing — with `subprocess` mocked |
-| `test_webapp.py` | Login/logout, cookie flags (`HttpOnly`, `SameSite=Lax`), role-based access control, stale-JWT-vs-fresh-DB-state, every admin/portal POST route |
+### Data plane
 
-## What's deliberately *not* here
+| File | Tests | What's tested |
+|---|---:|---|
+| `test_crypto.py` | 19 | HKDF against the RFC 5869 test vector, the encrypt-then-MAC record seal, Diffie-Hellman helpers and their range checks |
+| `test_secure_channel.py` | 18 | v2 handshake over real sockets, wrong PSK, version mismatch, no plaintext on the wire, tamper and replay detection, oversized length prefix, legacy-client policy, fragmentation and reassembly limits, heartbeat and RTT |
+| `test_protocol.py` | 12 | Length-prefix framing, partial reads, CONTROL vs DATA frames, `FrameStreamReader` (v1 wire format kept for legacy clients) |
+| `test_cipher.py` | 5 | Legacy Caesar suite roundtrip over all 256 byte values |
+| `test_mux.py` | 6 | Many streams on one tunnel, flow control with a tiny window, resets, refusals, stream limit, tunnel teardown |
+| `test_proxy_server.py` | 11 | Server-side SOCKS5 (RFC 1928) byte for byte, firewall enforcement, upstream failures |
+| `test_proxy_client.py` | 5 | Client relay helpers, half-close, control messages mid-relay |
+| `test_rate_limiter.py` | 17 | Token-bucket math on a fake clock, live limited ⇄ unlimited switching, oversized chunks |
+| `test_dns_sniffer.py` | 12 | Hand-built DNS answers including RFC 1035 name compression |
+| `test_routing.py` | 15 | Default-route parsing, server-route pinning, apply/revert command sequence (`subprocess` mocked) |
+| `test_tun_manager.py` | 10 | `ioctl`/`ifreq` layout and `ip` command sequence (Linux only; `os`/`fcntl`/`subprocess` mocked) |
 
-Anything that only means something on a real Linux box with `root` and
-a real network — actually creating `/dev/net/tun`, actually flipping
-`net.ipv4.ip_forward`, actually adding `iptables` rules, actually
-rewriting the live routing table, actually intercepting OS traffic end
-to end. Those are **integration-level, environment-dependent behaviors**
-that a unit test faking them would just be testing the mock, not the
-system. They're already verified manually, with evidence (screenshots +
-Wireshark captures), in the main [README](../README.md#-proof-of-work--testing--verification).
+### Server and control plane
 
-What *is* unit-tested from those modules is the **logic**: the exact
-`ioctl`/`ifreq` byte layout, the exact `ip`/`iptables` command sequence
-and idempotency checks — with the system calls mocked out. That's the
-part that can silently regress without anyone noticing on a VM; the
-system-level behavior itself is straightforward to eyeball-verify once
-the command is correct.
+| File | Tests | What's tested |
+|---|---:|---|
+| `test_server_integration.py` | 10 | The whole server path in-process over real sockets: handshake → login → multiplexed stream → real upstream → accounting, traffic log, firewall, kick (also when the client ignores it), lockout, block-disconnects, start-up warnings |
+| `test_server_core.py` | 27 | `VirtualIPPool` (incl. a thread race), connection table, IP header parsing, session lifecycle, live rate-limit updates, `_authenticate`, NAT command construction |
+| `test_accounting.py` | 7 | Batched usage counters, exact quota crossing, revocation callbacks, flow-log batching |
+| `test_metrics_and_guard.py` | 8 | Live rates for the dashboard, brute-force lockout windows |
+| `test_load_balancer_and_client.py` | 9 | Least-load + round-robin selection, unreachable backends, a live balancer over TCP, endpoint resolution, backoff |
+| `test_database.py` | 19 | Password hashing, quotas, sessions, traffic log, firewall rules, SQL-injection resistance |
+| `test_database_v2.py` | 8 | In-place migration of a v1 database file, events feed, atomic batch accounting, stale-session cleanup, traffic queries |
+| `test_firewall.py` | 10 | v1 rule semantics: wildcards, user scope beats global, default accept |
+| `test_firewall_v2.py` | 8 | CIDR blocks, port ranges, domain rules, `explain()`, cache invalidation |
+| `test_webapp.py` | 30 | Login/logout, cookie flags, role-based access, stale JWT vs fresh DB state, every admin/portal form |
+| `test_webapp_v2.py` | 37 | CSRF, security headers, login lockout, every page with real data, JSON APIs, packet tracer, CSV export, rule validation, user deletion, per-installation secret, quiet access log |
+
+## The real tunnel, end to end
+
+Unit tests cannot prove that packets really flow through a kernel `tun0`.
+[`tools/e2e_tunnel.sh`](../tools/e2e_tunnel.sh) does, on one Linux machine
+with root (CI runs it on every push):
+
+* the server runs with a real `tun0` and NAT; the client runs in a network
+  namespace that only has a veth link to the server and **no default route**;
+* checks: no internet without the tunnel → AEAD handshake and client `tun0`
+  → ICMP, HTTP and DNS + HTTPS through the tunnel → live API shows the session,
+  the cipher and reassembled fragments → traffic log has the destinations and
+  the sniffed domain → an admin kick reaches the client, which restores its
+  routes → a multiplexed proxy client works and is registered as `PROXY·MUX`.
+
+```bash
+sudo bash tools/e2e_tunnel.sh
+```
+
+## What's still manual
+
+The original v1 lab checks — two VirtualBox VMs, Wireshark on the host-only
+adapter, a third VM behind a firewall — are documented with screenshots in the
+main [README](../README.md#-v10-screenshots--original-release-lab-vms). The
+v2 end-to-end test covers the same data path automatically, but it has not
+been repeated on that VirtualBox lab.
 
 ## A note on test isolation
 
 Every test that touches the database uses the `fresh_db` fixture
-(see `conftest.py`), which points `config.DB_PATH` at a throwaway
-temp file for the duration of that one test. Nothing ever touches your
-real `vpn_service.db`, and tests don't interfere with each other.
+(see `conftest.py`), which points `config.DB_PATH` at a throwaway temp file
+for the duration of that one test. Nothing ever touches your real
+`vpn_service.db`, and tests don't interfere with each other. Network tests
+use `socket.socketpair()` or ephemeral localhost ports.

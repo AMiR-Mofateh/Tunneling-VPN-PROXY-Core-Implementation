@@ -1,35 +1,32 @@
 <div align="center">
 
-# 🛡️ Secure VPN & Proxy Tunnel
+<img src="images/v2/banner.png" alt="Aurora VPN: a from-scratch userspace VPN and SOCKS5 proxy, v2.0" width="100%">
 
-### 🔐 A from-scratch, userspace VPN & SOCKS5 proxy — built directly on raw TCP sockets and Linux `TUN`, with zero third-party VPN libraries — now with a full AAA/quota/firewall control plane and a live web dashboard.
+[![CI](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation?style=flat-square&color=7c5cff&label=release)](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/releases)
+[![Python](https://img.shields.io/badge/python-3.9%20%E2%86%92%203.14-3776AB?style=flat-square&logo=python&logoColor=white)](#-quick-start)
+[![Tests](https://img.shields.io/badge/tests-303%20passing-34f5a2?style=flat-square&logo=pytest&logoColor=white)](#-testing--ci)
+[![Tunnel](https://img.shields.io/badge/tunnel-TUN%20%C2%B7%20SOCKS5-22e4ff?style=flat-square&logo=wireshark&logoColor=white)](#-how-it-works)
+[![Crypto](https://img.shields.io/badge/crypto-stdlib%20only-ff3dc8?style=flat-square&logo=letsencrypt&logoColor=white)](docs/PROTOCOL.md)
+[![License](https://img.shields.io/badge/license-MIT-a9b3d1?style=flat-square)](LICENSE)
 
-<br/>
+**A from-scratch userspace VPN and multiplexed SOCKS5 proxy in pure Python** —
+raw TCP sockets, a Linux `TUN` device, a hand-built authenticated-encryption
+record layer and a live, animated control panel. No OpenVPN, no WireGuard, no VPN libraries.
 
-[![Python](https://img.shields.io/badge/Python-3.x-3776AB?style=for-the-badge&logo=python&logoColor=white)](#)
-[![Platform](https://img.shields.io/badge/Platform-Linux%20(Ubuntu)-E95420?style=for-the-badge&logo=ubuntu&logoColor=white)](#)
-[![Network](https://img.shields.io/badge/Network-TUN%20%7C%20SOCKS5-2496ED?style=for-the-badge&logo=wireshark&logoColor=white)](#)
-[![Security](https://img.shields.io/badge/Encryption-End--to--End-6f42c1?style=for-the-badge&logo=letsencrypt&logoColor=white)](#)
-[![Auth](https://img.shields.io/badge/Auth-JWT-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white)](#)
-[![Flask](https://img.shields.io/badge/Web%20Panel-Flask-000000?style=for-the-badge&logo=flask&logoColor=white)](#)
-[![SQLite](https://img.shields.io/badge/Database-SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](#)
-[![Tests](https://img.shields.io/badge/Tests-161%20passing-2ea043?style=for-the-badge&logo=pytest&logoColor=white)](#-testing)
-[![Status](https://img.shields.io/badge/Status-Tested%20%26%20Verified-2ea043?style=for-the-badge&logo=checkmarx&logoColor=white)](#)
+[What's new](#-whats-new-in-v20-aurora) ·
+[Quick start](#-quick-start) ·
+[Screenshots](#-screenshots) ·
+[Protocol](docs/PROTOCOL.md) ·
+[Benchmark](#-benchmark) ·
+[Changelog](CHANGELOG.md) ·
+[v1.0 (original)](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/tree/v1.0.0)
 
-<br/>
+<img src="images/v2/overview-live.gif" alt="Live overview: tunnel core, KPIs and throughput chart" width="100%">
 
-🔐 **AAA** &nbsp;·&nbsp; 🚦 **Rate Limiting** &nbsp;·&nbsp; 📊 **Quotas** &nbsp;·&nbsp; 🧱 **Firewall** &nbsp;·&nbsp; 🔍 **DNS Sniffing** &nbsp;·&nbsp; 🖥️ **Admin Dashboard** &nbsp;·&nbsp; 👤 **User Portal**
+<sub>The v2 control panel, live — three real proxy clients pushing traffic through the encrypted, multiplexed tunnel.</sub>
 
-<br/>
-
-**No OpenVPN. No WireGuard. No IPsec. Just raw sockets, `TUN`, and hand-rolled encryption —
-built entirely in userspace from the ground up — plus a real Authentication/Authorization/
-Accounting layer, per-user quotas and rate limits, a dynamic firewall, and a web dashboard
-to run the whole thing like an actual service instead of a one-off script.**
-
-<br/>
-
-<sub>2,495 lines of Python across 15 files · 7 web-panel pages · 161 automated tests · 0 third-party VPN libraries</sub>
+<sub>6,200 lines of Python in 24 modules · 3,000 lines of hand-written HTML/CSS/JS · 8 panel pages · 303 automated tests · real-TUN end-to-end test in CI · 0 third-party VPN or crypto libraries</sub>
 
 </div>
 
@@ -37,216 +34,277 @@ to run the whole thing like an actual service instead of a one-off script.**
 
 ## 📖 Overview
 
-This project implements a **Secure Tunneling Service** — the same core idea behind commercial VPNs — completely from scratch in Python, with **no pre-built VPN frameworks or protocols** allowed. Every layer was implemented manually: raw `TCP` socket programming, custom message framing over the TCP byte stream, `TUN` virtual interface management, End-to-End encryption, and server-side `NAT`/routing.
-
-The project is split into two halves:
-
-| Layer | What it is |
-|---|---|
-| 🧵 **Data Plane** (Phase 1) | The tunnel itself — TUN mode and SOCKS5 proxy mode, raw sockets, custom framing, encryption, NAT |
-| 🧭 **Control Plane** (Phase 2) | Everything that turns the tunnel into an actual *service* — authentication against a real database, per-user quotas and speed limits, a live firewall, and a web dashboard for both admins and end users |
-
-It runs in two distinct tunneling modes, both built on top of the Linux `TUN` virtual network interface and raw sockets:
+This project implements a **secure tunneling service** — the core idea behind
+commercial VPNs — completely from scratch, as a Computer Networks course project.
+Every layer of the tunnel is hand-written on top of the standard `socket` module
+and the Linux `TUN` interface: message framing over the TCP byte stream, the
+key exchange and record encryption, keep-alives, fragmentation, multiplexing,
+NAT and routing. Around it sits a real **control plane**: accounts, quotas,
+speed caps, a firewall, an audit log and a web panel to run it like a service.
 
 | Mode | What it does |
 |---|---|
-| 🌍 **Full-Tunnel** (`--mode tun`) | Routes **all** OS-level `IP` traffic through the server — exactly like a commercial VPN |
-| 🧦 **SOCKS5 Proxy** (`--mode proxy`) | Runs a local SOCKS5 proxy so individual apps (e.g. just the browser) can be tunneled selectively |
+| 🌍 **Full tunnel** (`--mode tun`, Linux) | Routes **all** of the OS's IP traffic through the server, like a commercial VPN |
+| 🧦 **SOCKS5 proxy** (`--mode proxy`, any OS) | A local SOCKS5 port; every app connection becomes a stream inside **one** encrypted tunnel |
 
-> 💡 The system was verified to intercept traffic transparently at the network interface level — **no manual proxy configuration required** in the OS or browser for TUN mode — and to keep working correctly through NAT/firewall-restricted destinations (see [Firewall Bypass Test](#-firewall-bypass-test)).
+> **Two releases live in this repository.** `v2.0.0 "Aurora"` (this README) and the
+> original course submission `v1.0.0`, preserved untouched as the tag
+> [`v1.0.0`](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/tree/v1.0.0) and the branch [`v1`](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/tree/v1).
+> The v1 lab screenshots are kept below, followed by the v2 screenshots.
 
 ---
 
-## 🚫 Built With Zero Shortcuts (Data Plane)
+## ✨ What's new in v2.0 "Aurora"
 
-Per the project constraints, **no ready-made VPN tools, protocols, or OS-level VPN configs were used anywhere in the tunnel itself.** Specifically excluded:
+| | v1.0 | v2.0 "Aurora" |
+|---|---|---|
+| **Encryption** | Caesar byte shift (one known byte reveals the key) | Ephemeral **DH-2048** + PSK → **HKDF-SHA256** → SHAKE-256 stream + **BLAKE2b MAC** (encrypt-then-MAC) |
+| **Integrity / replay** | none | every record authenticated with a per-direction sequence number — tampered, replayed or reordered records are rejected |
+| **Server authentication** | none | both sides prove knowledge of the PSK before any password is sent; session fingerprint shown on both ends |
+| **Proxy mode** | a new TCP connection + full login (200,000 PBKDF2 rounds) for **every** browser connection | **one** tunnel, many streams — multiplexing with stream ids and credit-based flow control |
+| **Keep-alive** | none | PING/PONG heartbeat, live RTT per session, dead-peer detection, sleep/resume aware |
+| **Big frames** | — | user-space **fragmentation & reassembly** (`VPN_FRAGMENT_SIZE`) |
+| **Scaling** | one server | health-checked, least-load **load balancer** (`load_balancer.py`, `client.py --lb`) |
+| **Client** | hard-coded settings, exits on any drop | CLI flags, auto-reconnect with backoff, live status line, colour output |
+| **Accounting** | two SQLite commits per 4 KB chunk | in-memory batches flushed once a second, asynchronous flow log |
+| **Firewall** | exact IP / port | CIDR blocks, port ranges, domains (incl. subdomains), per-user overrides, cached hot path, **packet tracer** |
+| **Web panel** | 6 static pages | "Aurora" design system: live dashboard, wormhole tunnel view, command palette (Ctrl+K), drawers, live tails, CSV export, audit log, 4 colour themes |
+| **Panel security** | SameSite cookie | CSRF tokens, CSP + security headers, login lockout, random persisted JWT secret, audit events |
+| **Tests** | 161 (on Windows: 3 failing, 2 modules not importable) | **303** on Linux (Python 3.9 → 3.14) and Windows + a **real TUN end-to-end test** in CI |
+| **Proxy throughput** (localhost) | 0.5 MB/s | **110.9 MB/s** — see [Benchmark](#-benchmark) |
 
-| ❌ Not used | ✅ Used instead |
+### Course bonus items (section 6 of the project brief)
+
+| # | Bonus item | Where it lives |
+|---|---|---|
+| 6.1 | GitHub workflow — incremental, meaningful commits | one commit per feature/fix since v1 ([history](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/commits/main)), CI on every push |
+| 6.2 | Several tunnels over one TCP connection, separated by an id | [`mux.py`](mux.py) — stream ids, OPEN/DATA/FIN/RESET/WINDOW frames, flow control |
+| 6.3 | Heartbeat and keep-alive | [`protocol.py`](protocol.py) PING/PONG + RTT, reaper in [`server.py`](server.py), reconnect in [`client.py`](client.py) / [`proxy_client.py`](proxy_client.py) |
+| 6.4 | Fragmentation and reassembly in user space | [`protocol.py`](protocol.py) FRAGMENT frames — verified live in CI with `VPN_FRAGMENT_SIZE=600` |
+| 6.5 | Load balancing | [`load_balancer.py`](load_balancer.py) — health checks via `/api/health`, least-load + round-robin |
+
+### Bugs fixed from v1
+
+- **Crash on Windows/macOS even in proxy mode** — `tun_manager` imported `fcntl` before its platform guard.
+- **Full-tunnel mode could cut its own connection** — the `/32` route that pins the VPN server was commented out, so switching the default route could send the tunnel's TCP stream into `tun0`.
+- **Rate limiter** — setting a connected user to *unlimited* crashed the request (`float(None)`, HTTP 500); an unlimited session ignored a newly set limit; chunks larger than the bucket waited forever.
+- **Ghost sessions** — sessions left `active` by a crash haunted the Active Sessions page forever; they are closed on start-up now.
+- **Blocking a user did not disconnect them** — the live session kept running until the client left.
+- **Identical session tokens** — two logins in the same second produced the same JWT (no `jti`).
+- **Kicks on a Windows server** — `shutdown()` does not wake a blocked `recv()` there, so a kicked client that ignored the message stayed connected.
+
+---
+
+## 🧠 How it works
+
+```text
+            client.py                                          server.py
+ ┌──────────────────────────────┐            ┌─────────────────────────────────────────────┐
+ │ TUN mode    tun0 (10.8.0.x)  │            │ TUN     tun0 10.8.0.1 -> NAT -> internet    │
+ │ Proxy mode  SOCKS5 :1080     │            │ proxy   stream -> firewall -> upstream TCP  │
+ ├──────────────────────────────┤            ├─────────────────────────────────────────────┤
+ │ mux: streams + flow control  │            │ AAA, quotas, speed caps, flow log, audit    │
+ ├──────────────────────────────┤  one TCP   ├─────────────────────────────────────────────┤
+ │ Channel: AEAD records,       │<==========>│ Channel: AEAD records, fragments,           │
+ │ fragments, PING/PONG         │ port 4444  │ PING/PONG, dead-peer reaper                 │
+ └──────────────────────────────┘            ├─────────────────────────────────────────────┤
+                                             │ metrics -> Flask panel :8080 + JSON API     │
+                                             └──────────────────────┬──────────────────────┘
+                                                                    │
+                                                  SQLite: users, sessions, traffic, rules, events
+```
+
+1. The client connects over TCP and runs the **v2 handshake**: ephemeral Diffie-Hellman,
+   keys derived together with the pre-shared key, and mutual key-confirmation proofs.
+2. Inside the encrypted channel it **authenticates** with a username and password
+   (PBKDF2-HMAC-SHA256 in SQLite). Blocked, out-of-quota and brute-forcing clients are refused.
+3. **TUN mode:** the client gets a virtual IP, brings up its own `tun0` and routes all traffic
+   into it (the route to the server itself stays pinned). The server forwards the packets
+   through NAT and sniffs DNS answers to name the destinations.
+   **Proxy mode:** every SOCKS5 connection becomes a stream of the same tunnel; the server
+   resolves the name, checks the firewall and connects upstream.
+4. Every packet / stream passes the **firewall, quota and speed cap** of its user;
+   usage is batched into SQLite once a second and shown live on the panel.
+5. Heartbeats keep NAT mappings alive, measure the RTT and detect dead peers; the client
+   reconnects on its own. An admin can watch and steer everything live from the browser.
+
+The full wire format — handshake, key schedule, records, frames, fragments,
+heartbeat, multiplexing and the load-balancer protocol — is in
+**[docs/PROTOCOL.md](docs/PROTOCOL.md)**.
+
+### Security model, honestly
+
+- The tunnel uses only primitives from Python's standard library (`hashlib`, `hmac`, `secrets`),
+  combined in well-known patterns. It is a **learning implementation that nobody has audited** —
+  use WireGuard or OpenVPN when privacy really matters.
+- Server and clients share one **pre-shared key**. Set your own with `VPN_TUNNEL_PSK`; the server
+  warns at start-up while the public default is in use, and also while the admin account still
+  has its default password.
+- TUN mode tunnels IP over **TCP**, which suffers on lossy links (TCP-over-TCP).
+- The panel runs on Flask's built-in server. Keep it on the lab network or put it behind a
+  TLS reverse proxy.
+
+---
+
+## 🚀 Quick start
+
+**Requirements:** Python 3.9+. The tunnel itself (`client.py`) needs only the
+standard library; the server's panel needs `flask` and `pyjwt`. Full-tunnel
+mode needs Linux, `root`, `iproute2` and `iptables`; proxy mode runs on any OS.
+
+### 1 · Server (Linux)
+
+```bash
+git clone https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation.git
+cd Tunneling-VPN-PROXY-Core-Implementation
+sudo pip3 install -r requirements.txt --break-system-packages
+
+export VPN_TUNNEL_PSK='a long random secret shared with your clients'
+sudo -E python3 server.py
+```
+
+This brings up `tun0` (`10.8.0.1/24`), enables IP forwarding, adds the NAT and
+`FORWARD` rules, migrates/creates the SQLite database and starts the panel on port `8080`.
+A Windows/macOS server works too, for proxy-mode clients only.
+
+### 2 · Client
+
+```bash
+# full tunnel — all traffic of this machine (Linux, root)
+sudo -E python3 client.py --mode tun --server 192.168.56.101 --username student
+
+# SOCKS5 proxy — any OS, no root, no third-party packages
+VPN_TUNNEL_PSK='...' python3 client.py --mode proxy --server 192.168.56.101 --username student
+curl --socks5-hostname 127.0.0.1:1080 https://example.com
+```
+
+On Windows PowerShell: `$env:VPN_TUNNEL_PSK='...'; python client.py --mode proxy --server 192.168.56.101`.
+For a browser, set a SOCKS v5 proxy `127.0.0.1:1080` with *Proxy DNS when using SOCKS v5* enabled.
+
+| Flag | Meaning |
 |---|---|
-| OpenVPN / WireGuard / IPsec | Hand-written `TCP` socket client/server |
-| OS VPN configs / services | Manually managed `TUN` interface (userspace) |
-| Any pre-built tunneling library | Custom encryption + custom packet framing |
+| `--mode tun\|proxy` | full tunnel or local SOCKS5 proxy |
+| `--server HOST` · `--port N` | VPN server (default `VPN_SERVER_IP`, `4444`) |
+| `--lb HOST[:PORT]` | ask a load balancer which server to use |
+| `--username` · `--password` | account (the password is prompted when omitted and no default is configured) |
+| `--psk KEY` | tunnel pre-shared key (default `VPN_TUNNEL_PSK`) |
+| `--socks-port N` | local SOCKS5 port (default `1080`) |
+| `--no-mux` | proxy mode: one tunnel per connection, like v1 |
+| `--no-reconnect` | exit instead of reconnecting automatically |
+| `--cipher caesar` | talk to a v1 server (legacy, insecure, demo only) |
 
-Everything on the tunnel path — connection setup, data transfer, packet management, encryption, and NAT — runs as **userspace code written for this project**, on top of nothing but the standard `socket` and `TUN`/`TAP` kernel interfaces.
+### 3 · Panel
 
-The **control plane** (Phase 2 — the web dashboard, the database, the auth tokens) is a different kind of problem: it's a management layer *around* the tunnel, not the tunnel's data path itself, so it's built on ordinary, well-understood tools — `Flask` for the web app, `SQLite` for storage, `PyJWT` for session tokens — the same way a real product would, rather than reinventing a web framework for no reason.
+Open `http://<server-ip>:8080` and sign in as `admin` / `ChangeMeAdmin123`
+(or the `VPN_ADMIN_PASSWORD` set before the first start) — then change the password.
+Members sign in to their own portal with their tunnel credentials.
 
----
+**Keyboard:** `Ctrl+K` or `/` command palette · `g` then `o` `s` `t` `u` `f` `a` `m` to jump
+between pages · the palette button cycles the four accent themes.
 
-## ✨ Features
-
-**Data plane (tunnel):**
-- **🔌 TUN Mode** — Creates a virtual `tun0` interface on both ends and transparently forwards every IP packet between client and server.
-- **🧦 SOCKS5 Proxy Mode** — Implements the SOCKS5 protocol locally (`127.0.0.1:1080`) so any SOCKS-aware app can tunnel through the server, DNS included.
-- **🔐 Encapsulated & Encrypted Transport** — All application-layer traffic (HTTP, DNS, ICMP, etc.) is wrapped inside a single encrypted TCP stream between client and server, so nothing leaks in plaintext on the wire.
-- **🔁 Automatic IP Forwarding & NAT** — The server auto-configures `iptables` MASQUERADE rules and enables kernel IP forwarding so the client gets real internet access through it.
-
-**Control plane (service):**
-- **🔑 Real AAA** — Authentication, Authorization and Accounting against a SQLite-backed user database (PBKDF2-HMAC-SHA256 password hashing), not a hardcoded credentials dict.
-- **🚦 Per-User Rate Limiting** — A token-bucket limiter applied independently to upload and download, live-adjustable from the admin panel with immediate effect on already-connected clients.
-- **📈 Quota Management** — Real-time usage accounting, automatic disconnect + account lock on exhaustion, and a self-service "request more quota" flow (simulated purchase, auto-approved).
-- **🧱 Dynamic Firewall** — Block/accept rules by destination IP/port, global or scoped to one user, enforced on every packet before it ever leaves the server, editable live from the web panel.
-- **🔍 Passive Domain Detection** — SOCKS5 mode gets destination domains for free from the CONNECT request; TUN mode reconstructs them by passively parsing DNS responses flowing back through the tunnel.
-- **🖥️ Live Web Dashboard** — Active sessions with one-click force-disconnect, full traffic history, user management (create/block/quota/rate-limit/password reset), and firewall rule management.
-- **👤 Self-Service User Portal** — Any user can log in, see their own usage/quota/status, request more quota, and change their own password.
-- **👥 Multi-Client Ready** — The server authenticates clients, hands out virtual IPs from a private pool (`10.8.0.0/24`), and tracks connected sessions live — across both TUN and Proxy mode.
-- **📊 Live Session Logging** — Real-time server-side logs for every client connect/disconnect and every proxied destination.
-
----
-
-## 🧠 How It Works (Architecture)
-
-**Data plane** — the tunnel itself:
-
-```
-┌──────────────────┐        Encrypted TCP Tunnel        ┌────────────────────┐
-│      CLIENT      │ ◄─────────(port 4444)────────────► │       SERVER       │
-│                  │                                    │                    │
-│  tun0: 10.8.0.2  │                                    │  tun0: 10.8.0.1    │
-│  (all OS traffic │        raw IP packets in/out       │  IP Forwarding: ON │
-│  or SOCKS5:1080) │                                    │  iptables NAT/MASQ │
-└──────────────────┘                                    └──────────┬─────────┘
-                                                                   │
-                                                                   ▼
-                                                           🌐 Real Internet
-```
-
-**Control plane** — everything runs as one process, one database:
-
-```
-┌───────────────────────────────────────────────────────────────┐
-│                  server.py  (single process)                  │
-│                                                               │
-│   VPN Tunnel Core  ────────────►  AAA · Quota · Rate-Limit    │
-│   (TUN + SOCKS5)                  Firewall · DNS sniffing     │
-│         │                                   │                 │
-│         ▼                                   ▼                 │
-│              vpn_service.db  (SQLite)                         │
-│         ▲                                   ▲                 │
-│         │                                   │                 │
-│         └───────────  Flask Web Panel  :8080 ─────────────────┤
-│                  Admin Dashboard · User Portal                │
-└──────────────────────────────┬────────────────────────────────┘
-                               │  http://<server-ip>:8080
-                               ▼
-                     Admin / User (any browser)
-```
-
-1. The **server** brings up a `tun0` interface, enables IP forwarding, sets up NAT, initializes the SQLite database, and starts the Flask web panel in a background thread — all in the same process, so the panel can act on live sessions directly (e.g. force-disconnecting one).
-2. The **client** connects over a TCP control/data channel, authenticates against the real user database (not a hardcoded list), and receives a virtual IP from the server's pool — rejected immediately if blocked or out of quota.
-3. Depending on the mode:
-   - **TUN mode** — the client also brings up its own `tun0` and rewrites its routing table so the OS sends traffic through the tunnel instead of the physical NIC.
-   - **Proxy mode** — the client instead exposes a local SOCKS5 listener; only apps explicitly pointed at `127.0.0.1:1080` go through the tunnel.
-4. Every packet/request is encapsulated and sent over the single encrypted TCP connection to the server, which checks it against the firewall, applies the rate limiter, forwards it out to the internet, and relays the response back the same way — while accounting usage against the user's quota in real time.
-5. An admin (or the user themself) can watch and steer all of this live from a browser, at any point — no need to touch the terminal running the tunnel.
-
----
-
-## ⚙️ Requirements
-
-- Linux (tested on **Ubuntu**) — needed for `TUN`/`TAP`, `iproute2`, and `iptables` support.
-- **`root` privileges** — required to create TUN interfaces and modify routing tables.
-- **Python 3.x**
-- For the control plane only: `flask` and `pyjwt` (`pip install -r requirements.txt`) — the tunnel itself (`client.py`) needs nothing beyond the standard library.
-
----
-
-## 🚀 Getting Started
-
-### 1. On the server
+### 4 · Load balancer (optional)
 
 ```bash
-sudo pip3 install -r requirements.txt --break-system-packages   # one-time, control plane deps
-sudo python3 server.py
+python3 load_balancer.py --backends 10.0.0.5:4444:8080,10.0.0.6:4444:8080   # host:vpn_port:web_port
+python3 client.py --mode proxy --lb 10.0.0.2:4443
 ```
 
-This brings up `tun0`, enables IP forwarding, configures NAT, initializes the SQLite database (seeding a default `admin` account), and starts listening for client connections **and** the web panel on port `8080`.
+### Configuration
 
-### 2. On the client — pick a mode
+Every setting in [`config.py`](config.py) can be overridden with an environment variable `VPN_<NAME>`:
 
-**Full-tunnel:**
-```bash
-sudo python3 client.py --mode tun
-```
-
-**SOCKS5 proxy:**
-```bash
-sudo python3 client.py --mode proxy
-```
-Then point any SOCKS5-aware app at `127.0.0.1:1080`, e.g.:
-```bash
-curl --socks5 127.0.0.1:1080 https://example.com
-```
-
-### 3. Open the web panel
-
-From any browser on the same network as the server:
-
-```
-http://<server-ip>:8080
-```
-
-Default login: `admin` / `ChangeMeAdmin123` — change it from the panel after the first login.
+| Variable | Default | |
+|---|---|---|
+| `VPN_TUNNEL_PSK` | public lab default | pre-shared key — **set it**, same value on server and clients |
+| `VPN_SERVER_IP` · `VPN_BIND_IP` · `VPN_SERVER_PORT` | `192.168.56.101` · `0.0.0.0` · `4444` | where clients connect / what the server binds |
+| `VPN_ADMIN_PASSWORD` | `ChangeMeAdmin123` | admin password used when the database is created |
+| `VPN_DB_PATH` | `vpn_service.db` | SQLite file (v1 databases are migrated in place) |
+| `VPN_WEB_HOST` · `VPN_WEB_PORT` | `0.0.0.0` · `8080` | panel address |
+| `VPN_WEB_ACCESS_LOG` | `actions` | `all`, `actions` (hide the dashboard's polling) or `off` |
+| `VPN_CIPHER_SUITE` · `VPN_ALLOW_LEGACY_CLIENTS` | `aead` · `0` | `caesar` / `1` only to demo v1 compatibility |
+| `VPN_FRAGMENT_SIZE` | `4096` | largest plaintext per record; `0` disables fragmentation |
+| `VPN_HEARTBEAT_INTERVAL` · `VPN_HEARTBEAT_TIMEOUT` | `10` · `35` s | keep-alive period, dead-peer timeout |
+| `VPN_MUX_ENABLED` · `VPN_MUX_INITIAL_WINDOW` · `VPN_MUX_MAX_STREAMS` | `1` · `262144` · `512` | multiplexing |
+| `VPN_AUTH_MAX_FAILURES` · `VPN_AUTH_FAILURE_WINDOW` · `VPN_AUTH_LOCKOUT_SECONDS` | `5` · `300` · `60` | brute-force lockout (tunnel and panel) |
+| `VPN_LB_BACKENDS` · `VPN_LB_PORT` | `192.168.56.101:4444:8080` · `4443` | load balancer (`host:vpn_port:web_port`, comma-separated) |
+| `VPN_MTU` · `VPN_TUN_NAME` · `VPN_PROXY_LISTEN_PORT` | `1400` · `tun0` · `1080` | interfaces |
+| `VPN_JWT_SECRET` | random, saved in `.jwt_secret` | panel session signing key |
 
 ---
 
-## 🧪 Testing
+## 📈 Benchmark
 
-The project ships with **161 automated tests** (`pytest`) covering every
-module whose logic doesn't strictly require `root` / a real Linux `TUN`
-device / real `iptables` — i.e. everything *except* the literal act of
-touching the kernel network stack, which is verified manually instead
-(see [Proof of Work](#-proof-of-work--testing--verification) above).
+Proxy mode, everything on `127.0.0.1`, same Windows 11 laptop (Intel Core, Python 3.14), the
+test user's speed cap and quota lifted so the tunnel software itself is measured:
+
+| | v1.0.0 | v2.0.0 | |
+|---|---:|---:|---|
+| Bulk download, one connection | 0.5 MB/s | **110.9 MB/s** | ≈ 220× |
+| New connection (SOCKS5 handshake + 1 KB response) | 77.6 ms | **1.1 ms** | ≈ 70× faster |
+| 16 parallel downloads, aggregate | 0.6 MB/s | **94.2 MB/s** | ≈ 150× |
+
+**Why:** v1 committed to SQLite twice for every 4 KB chunk (≈ 5 ms per chunk on this machine)
+and ran a full 200,000-round PBKDF2 login for every proxied connection. v2 counts usage in
+memory and flushes once a second, writes the flow log asynchronously, disables Nagle on tunnel
+sockets and multiplexes all connections over one authenticated tunnel — while also encrypting
+*and* authenticating every record.
+
+<sub>Reproduce: `python tools/benchmark.py` for this checkout and
+`python tools/benchmark.py --repo <v1 checkout> --v1 --bulk-mb 8 --parallel-mb 1` for v1
+(smaller transfers because v1 is slow; the rates are comparable). MB = 10⁶ bytes; bulk = median
+of 3 runs, setup = median of 40 connections. Loopback numbers measure CPU cost, not a network.</sub>
+
+---
+
+## 🧪 Testing & CI
 
 ```bash
-pip install -r requirements.txt --break-system-packages
-pip install -r requirements-dev.txt --break-system-packages
-pytest
+pip install -r requirements-dev.txt
+pytest                      # 303 tests on Linux; on Windows/macOS the TUN module tests skip
 ```
 
-| Layer | Covered by |
-|---|---|
-| Framing / encryption (`protocol.py`, `cipher.py`) | Real connected sockets (`socket.socketpair()`), no mocking — partial-read reassembly, frame typing, control-vs-data disambiguation |
-| SOCKS5 handshake (`proxy_server.py`, `proxy_client.py`) | Byte-for-byte RFC 1928 handshake tests, full relay end-to-end with a fake upstream |
-| AAA / accounting (`database.py`) | Real SQLite against a throwaway temp file per test — password hashing/salting, quota exhaustion, SQL-injection resistance |
-| Firewall (`firewall.py`) | Wildcard matching, user-scope-overrides-global priority, default-accept |
-| DNS sniffing (`dns_sniffer.py`) | Hand-built raw DNS packets, including RFC 1035 name-compression pointers |
-| Rate limiting (`rate_limiter.py`) | Token-bucket math against a fake clock (deterministic, no real `sleep`) |
-| Server core (`server.py`) | `VirtualIPPool` (incl. a concurrent-thread race-condition check), connection table, IP-header parsing, session lifecycle, live rate-limit updates, `_authenticate` |
-| Web panel (`webapp.py`, `webapp_auth.py`) | Every route via Flask's test client — cookie flags, role-based access control, stale-JWT-vs-fresh-DB-state |
-| `TUN`/routing (`tun_manager.py`, `routing.py`) | `ioctl`/`ifreq` struct layout and `ip`/`iptables` command sequencing, with the actual system calls mocked out |
+Every push runs [GitHub Actions](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/actions/workflows/ci.yml): the unit tests on
+Ubuntu with Python 3.9, 3.10, 3.12 and 3.14 and on Windows with 3.13 — then a **real end-to-end
+test** ([`tools/e2e_tunnel.sh`](tools/e2e_tunnel.sh)) that starts `server.py` with a real `tun0`,
+puts `client.py` in a network namespace that has **no route to the internet** (like the host-only
+lab VM), and checks:
 
-See [`tests/README.md`](tests/README.md) for the full breakdown and the
-reasoning behind what's deliberately left to manual VM testing.
+```text
+== TUN client
+  [PASS] client authenticated (AEAD handshake) and brought up tun0 = 10.8.0.2
+  [PASS] ICMP to the server's tun address through the tunnel
+  [PASS] HTTP to 1.1.1.1 through the tunnel + server NAT (HTTP 301)
+  [PASS] DNS (8.8.8.8) + HTTPS to example.com through the tunnel (HTTP 200)
+== control plane checks
+  [PASS] live API: TUN session, AEAD, fragments reassembled: 2 / fragmented: 101
+  [PASS] traffic log has 1.1.1.1 and example.com (domain learned from sniffed DNS)
+== admin kick
+  [PASS] kick from the panel reached the client, which exited
+  [PASS] client restored its routing table
+== multiplexed proxy client
+  [PASS] SOCKS5 requests share one encrypted multiplexed tunnel (HTTP 200)
+  [PASS] server registered the client as PROXY·MUX
+```
 
----
-
-## 🔒 Transport Layer & Security Design
-
-Since `TCP` is a **byte stream** with no built-in message boundaries, the protocol layer on top of it had to be designed manually to know where one packet ends and the next begins. This implementation handles:
-
-- 📏 **Length-prefixing** — every message declares its size before the payload, so the receiver knows exactly how many bytes to read.
-- ✂️ **Message boundary detection** — start/end of each logical packet is tracked explicitly, preventing multiple packets from blurring together in the stream.
-- 🧩 **Partial-read handling** — the receiver correctly reassembles messages even when TCP delivers them in fragments across multiple `recv()` calls.
-- 🔐 **End-to-End Encryption** — every packet is encrypted by the client *before* it touches the socket, and only decrypted by the server on the other end (and vice-versa for responses). Raw, unencrypted application data is **never** placed directly on the wire.
-- 🏷️ **Frame typing** — every encrypted frame carries a one-byte tag (`CONTROL` vs `DATA`) so authentication messages, admin actions (like a forced disconnect), and quota notices can never be confused with an actual tunneled packet, even mid-session.
-
-## 🖥️ Server Responsibilities
-
-Beyond just forwarding packets, the server actively manages the whole tunnel lifecycle:
-
-- 👥 **Live client monitoring** — tracks how many clients are connected in real time, updating on every connect/disconnect.
-- 🗂️ **Port mapping table** — maintains a table of active connections (source port, destination port, owning client) so responses are routed back to the correct client without collisions.
-- 🔑 **Client authentication** — validates each client against the SQLite user database before granting it a virtual IP and tunnel access, and rejects blocked or quota-exhausted accounts.
-- 🌐 **NAT / Masquerading** — rewrites outgoing packets to use the server's own IP before sending them to their real destination, then reverses the process for the return trip.
-- 🚦 **Rate limiting & quota enforcement** — every packet is checked against the user's token bucket and remaining quota before it's forwarded.
-- 🧱 **Firewall enforcement** — every packet's destination is checked against live firewall rules before it leaves the server.
+The unit tests use real sockets wherever possible (handshakes, tampering and replay, fragment
+reassembly, mux flow control, full server sessions over socket pairs, the panel through Flask's
+test client); only the kernel-facing calls (`ioctl`, `ip`, `iptables`) are mocked. See
+[`tests/README.md`](tests/README.md).
 
 ---
 
----
+## 📸 Screenshots
 
-## 🚧 Firewall Bypass Test
+The original v1 screenshots come first, exactly as they were submitted, followed by the new ones:
+**[v1.0 — original release](#-v10-screenshots--original-release-lab-vms)** · **[v2.0 — Aurora](#-v20-screenshots--aurora)** · **[side by side](#-v1--v2-side-by-side)**
+
+## 📜 v1.0 screenshots — original release (lab VMs)
+
+All v1 tests ran in an isolated lab: two Ubuntu VMs (**Server** `192.168.56.101`, **Client**
+`192.168.56.102`) on a VirtualBox host-only network, with Wireshark on the host. The text below is
+the v1 README's, unchanged.
+
+### 🚧 Firewall Bypass Test
 
 To prove the tunnel isn't just "working" but actually solving a real connectivity problem, a dedicated adversarial test was run:
 
@@ -262,11 +320,11 @@ To prove the tunnel isn't just "working" but actually solving a real connectivit
 
 ---
 
-## 🔬 Proof of Work — Testing & Verification
+### 🔬 Proof of Work — Testing & Verification
 
 All tests below were run in an isolated lab environment: two Ubuntu VMs (**Server** `192.168.56.101` and **Client** `192.168.56.102`) on a VirtualBox **Host-Only** network, with Wireshark capturing on the host's `Host-Only` adapter for independent, tamper-proof verification.
 
-### 🛠️ Test 1 — Full-Tunnel Mode
+#### 🛠️ Test 1 — Full-Tunnel Mode
 
 **Goal:** prove that with the tunnel active, the client's OS-level traffic (ICMP pings, in this case) is transparently routed through the server, with zero direct internet access on the client otherwise.
 
@@ -300,7 +358,7 @@ Capturing on the *physical* Host-Only interface with the filter `ip.addr == 192.
 
 ---
 
-### 🌐 Test 2 — SOCKS5 Proxy Mode
+#### 🌐 Test 2 — SOCKS5 Proxy Mode
 
 **Goal:** prove that individual applications (here, Firefox) can be selectively tunneled via SOCKS5, that the server correctly proxies and logs each destination, and that no plaintext HTTP/DNS ever hits the physical network.
 
@@ -314,7 +372,7 @@ The client is launched in proxy mode, opening a local SOCKS5 listener on `127.0.
 
 Firefox — pre-configured to use `127.0.0.1:1080` as its SOCKS5 proxy, with *"Proxy DNS when using SOCKS v5"* enabled — successfully loads `example.com` with zero direct internet access on the VM.
 
-![Firefox loading a page through the local SOCKS5 proxy](images/client_firefox_proxy.png)
+<sub>(The Firefox screenshot for this step was never uploaded in v1; the server logs and Wireshark capture below show the same browsing session.)</sub>
 
 **③ Server: live proxy logs**
 
@@ -332,7 +390,7 @@ Despite a full webpage loading in the client's browser, capturing on the physica
 
 ---
 
-### 🔐 Test 3 — Control Plane: AAA, Live Rate Limiting & Admin Actions
+#### 🔐 Test 3 — Control Plane: AAA, Live Rate Limiting & Admin Actions
 
 **Goal:** prove the control plane isn't cosmetic — wrong credentials are genuinely rejected, a per-user speed cap genuinely throttles real throughput, and an action taken in the browser genuinely reaches an already-running client with no restart.
 
@@ -366,7 +424,7 @@ Browsing to `digikala.com` doesn't just log that one destination — the traffic
 
 ---
 
-## 📋 Summary of Evidence
+### 📋 Summary of Evidence
 
 | Test | What was proven | Verified via |
 |---|---|---|
@@ -378,85 +436,197 @@ Browsing to `digikala.com` doesn't just log that one destination — the traffic
 | Live Admin Actions | A change made in the browser (rate limit) is confirmed server-side and reflected instantly, no restart | Test 3, step ③ — access log + panel confirmation |
 | Quota | Account auto-locks on exhaustion; self-service purchase reopens it with no client-side change | Portal quota request + reconnect test |
 | Firewall | A blocked destination times out immediately; removing the rule restores it instantly | `ping`/`curl` to a rule'd destination, before/after |
-| Automated logic tests | Every framing/AAA/firewall/rate-limit/SOCKS5/web-panel code path holds up under 161 automated tests, incl. concurrency & SQL-injection checks | `pytest` — see [Testing](#-testing) above |
+| Automated logic tests | Every framing/AAA/firewall/rate-limit/SOCKS5/web-panel code path holds up under 161 automated tests, incl. concurrency & SQL-injection checks | `pytest` — see [Testing in the v1 README](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/tree/v1.0.0#-testing) |
+
+### 🖥️ v1.0 web panel
+
+The v1 control panel ("VPN Control") as it shipped in v1.0.0.
+
+<table>
+<tr>
+<td width="50%"><img src="images/webapp_users.png" alt="v1 users page"><br><sub><b>Users</b> — quota, rate limit, block, password reset</sub></td>
+<td width="50%"><img src="images/webapp_traffic.png" alt="v1 traffic log"><br><sub><b>Traffic log</b> — most recent 300 records</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="images/webapp_portal.png" alt="v1 user portal"><br><sub><b>User portal</b> — usage, sessions, quota requests</sub></td>
+<td width="50%"><img src="images/users_live_ratelimit.png" alt="v1 users page after a live rate-limit change"><br><sub><b>Users</b> — rate limit applied live to a connected client</sub></td>
+</tr>
+</table>
 
 ---
 
-## 📁 Project Structure
+## 🌌 v2.0 screenshots — Aurora
 
-```
+Captured from a running v2 server with three real proxy clients connected
+([`tools/screenshots.py`](tools/screenshots.py)); accounts and 24 h of history were seeded with
+[`tools/seed_demo.py`](tools/seed_demo.py), while the live numbers, sessions and new traffic rows
+come from real traffic through the tunnel.
+
+### Sign in
+
+<img src="images/v2/login.png" alt="Login page with warp-field background and a live handshake terminal" width="100%">
+
+<sub>Warp-field background and a terminal that types out the v2 handshake.</sub>
+
+### Overview
+
+<img src="images/v2/overview.png" alt="Overview dashboard" width="100%">
+
+<sub>KPI tiles with sparklines, the <b>tunnel core</b> (a wormhole whose speed follows the real throughput),
+the live throughput chart, the network constellation (clients → core → destinations) and the security posture.</sub>
+
+<details>
+<summary><b>Full overview page</b> — top destinations, protocol mix, flows per hour, live activity</summary>
+<br>
+<img src="images/v2/overview-full.png" alt="Full overview page" width="100%">
+</details>
+
+<img src="images/v2/themes.png" alt="The overview in the four accent themes" width="100%">
+
+<sub>Four accent themes — Aurora, Matrix, Sunset, Glacier — switchable live; charts and canvases follow.</sub>
+
+### Live sessions
+
+<img src="images/v2/sessions.png" alt="Active sessions page" width="100%">
+
+<sub>One card per tunnel: live upload/download rate and sparkline, RTT from the heartbeat, open mux streams,
+speed cap, AEAD fingerprint and a one-click kick — plus why every recent session ended.</sub>
+
+### Traffic, users and firewall
+
+<table>
+<tr>
+<td width="50%"><img src="images/v2/traffic.png" alt="Traffic log"><br><sub><b>Traffic log</b> — search, filters, live tail, CSV export</sub></td>
+<td width="50%"><img src="images/v2/users.png" alt="Users"><br><sub><b>Users</b> — quota rings, status, live presence</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="images/v2/user-drawer.png" alt="User drawer"><br><sub><b>User drawer</b> — kick, block, quota packs, live speed-cap slider, password, delete</sub></td>
+<td width="50%"><img src="images/v2/command-palette.png" alt="Command palette"><br><sub><b>Command palette</b> (<code>Ctrl+K</code>) — fuzzy search over pages and actions</sub></td>
+</tr>
+</table>
+
+<img src="images/v2/firewall-tracer.png" alt="Firewall evaluation chain and packet tracer" width="100%">
+
+<sub><b>Firewall</b> — the evaluation chain exactly as the server walks it (per-user rules first, first match wins),
+rules that do not apply to the traced user dimmed, and a packet tracer that animates the decision.</sub>
+
+### Activity and user portal
+
+<table>
+<tr>
+<td width="50%"><img src="images/v2/activity.png" alt="Activity log"><br><sub><b>Activity</b> — audit trail of sessions, logins, lockouts, rejected handshakes and admin actions</sub></td>
+<td width="50%"><img src="images/v2/portal.png" alt="User portal"><br><sub><b>Portal</b> — quota gauge, live status, copy-ready connect commands, data packs</sub></td>
+</tr>
+</table>
+
+### Terminal
+
+<img src="images/v2/cli.png" alt="Server and client terminal output" width="100%">
+
+<sub>Real output of <code>server.py</code> and <code>client.py --mode proxy</code> (captured by
+<a href="tools/terminal_shot.py"><code>tools/terminal_shot.py</code></a>): gradient banner, colour-coded log,
+a refused wrong password, the AEAD fingerprint, a firewall block and the live status line with RTT.</sub>
+
+---
+
+## 🔁 v1 → v2, side by side
+
+<table>
+<tr><th width="50%">v1.0</th><th width="50%">v2.0 "Aurora"</th></tr>
+<tr>
+<td><img src="images/webapp_users.png" alt="v1 users"></td>
+<td><img src="images/v2/users.png" alt="v2 users"></td>
+</tr>
+<tr>
+<td><img src="images/webapp_traffic.png" alt="v1 traffic"></td>
+<td><img src="images/v2/traffic.png" alt="v2 traffic"></td>
+</tr>
+<tr>
+<td><img src="images/webapp_portal.png" alt="v1 portal"></td>
+<td><img src="images/v2/portal.png" alt="v2 portal"></td>
+</tr>
+</table>
+
+---
+
+## 📁 Project structure
+
+```text
 .
-├── server.py              # VPN/Proxy server — TUN setup, IP forwarding, NAT, AAA, accounting, control-message handling
-├── client.py               # VPN/Proxy client — TUN mode & SOCKS5 proxy mode, control-message handling
-├── protocol.py              # Length-prefixed, encrypted, typed (CONTROL/DATA) framing over TCP
-├── cipher.py                 # Full-byte-range Caesar cipher
-├── config.py                  # All tunable settings — network, DB, quota, rate limit, JWT, web panel
-├── routing.py                  # Client-side routing table manipulation for Full-Tunnel mode
-├── tun_manager.py                # Linux TUN interface creation via ioctl (Linux-only, guarded import)
-├── proxy_server.py                # Server-side SOCKS5 handling, firewall + accounting per proxied connection
-├── proxy_client.py                  # Client-side local SOCKS5 listener
-│
-├── database.py                       # SQLite data-access layer — users, sessions, traffic log, firewall rules, quota requests
-├── rate_limiter.py                     # Token-bucket rate limiter (blocking + non-blocking variants)
-├── firewall.py                          # Firewall rule matching engine
-├── dns_sniffer.py                        # Passive DNS response parsing for domain detection in TUN mode
-│
-├── webapp.py                              # Flask app — every admin/portal route
-├── webapp_auth.py                          # JWT-based session auth for the web panel
-├── requirements.txt                         # flask, pyjwt
-├── requirements-dev.txt                      # pytest (test-only, kept separate from runtime deps)
-├── pytest.ini                                 # pytest config — run `pytest` from repo root
-├── static/style.css                            # Web panel design system
-├── templates/                                   # Web panel HTML (login, admin pages, user portal)
-│
-├── tests/                                        # 161 automated tests — see tests/README.md
-│   ├── conftest.py                                 # shared fixtures (fresh temp DB, connected socket pairs)
-│   ├── test_cipher.py
-│   ├── test_protocol.py
-│   ├── test_rate_limiter.py
-│   ├── test_database.py
-│   ├── test_firewall.py
-│   ├── test_dns_sniffer.py
-│   ├── test_server_core.py
-│   ├── test_proxy_server.py
-│   ├── test_proxy_client.py
-│   ├── test_tun_manager.py
-│   ├── test_routing.py
-│   └── test_webapp.py
-│
-└── images/                                         # Screenshots referenced in this README
+├── server.py            # server: handshake, AAA, TUN forwarding + NAT, heartbeat reaper, live snapshot, panel thread
+├── client.py            # client CLI: TUN mode (routing, select loop) and proxy mode, auto-reconnect
+├── client_core.py       # shared client logic: load-balancer lookup, connect, handshake, login, backoff
+├── protocol.py          # records, frame types, fragmentation, PING/PONG, v2 handshake (see docs/PROTOCOL.md)
+├── cipher.py            # DH group 14, HKDF, SHAKE-256 + BLAKE2b record sealing; legacy Caesar
+├── mux.py               # stream multiplexer with credit-based flow control
+├── proxy_client.py      # local SOCKS5 listener: multiplexed (v2) or one tunnel per connection (v1)
+├── proxy_server.py      # server side of proxy mode: firewall, accounting, upstream connects
+├── socks5.py            # SOCKS5 (RFC 1928) parsing and replies
+├── load_balancer.py     # health-checked least-load balancer
+├── tun_manager.py       # Linux TUN device via /dev/net/tun + ioctl
+├── routing.py           # full-tunnel routes: pin the server, swap the default route, restore
+├── firewall.py          # CIDR / port-range / domain rules, per-user overrides, cache, explain()
+├── dns_sniffer.py       # passive DNS answer parsing (domain names in TUN mode)
+├── rate_limiter.py      # token buckets, live limited <-> unlimited switching
+├── accounting.py        # batched usage accounting + asynchronous flow log
+├── metrics.py           # live throughput history for the dashboard
+├── auth_guard.py        # brute-force lockout (tunnel and panel)
+├── database.py          # SQLite: migrations, users, sessions, traffic, rules, events
+├── webapp.py            # Flask panel + JSON API (CSRF, CSP, audit)
+├── webapp_auth.py       # JWT session cookies
+├── cli_ui.py            # banner, colour log lines, live status line
+├── config.py            # every setting, overridable with VPN_* environment variables
+├── version.py           # 2.0.0 "Aurora", protocol version 2
+├── templates/           # login, overview, sessions, traffic, users, firewall, activity, portal, error
+├── static/              # Aurora design system: css/aurora.css, js/ (live poller, charts, tunnel canvas), fonts, icons
+├── tests/               # 303 pytest tests — see tests/README.md
+├── tools/               # e2e_tunnel.sh (CI), benchmark.py, seed_demo.py, screenshots.py, terminal_shot.py
+├── docs/                # PROTOCOL.md, the project brief (PDF), banner source
+├── images/              # v1 screenshots (unchanged) and images/v2/
+└── .github/workflows/   # CI: unit tests (Linux + Windows) and the real-TUN end-to-end test
 ```
 
 ---
 
-## 🗺️ Roadmap / Ideas
+## 🗺️ Roadmap
 
-- [x] ~~Configurable server port & client credentials via `.env`/config file~~ → SQLite-backed user accounts + `config.py`
-- [x] ~~Multi-client session tracking~~ → full AAA + live admin dashboard
-- [x] ~~Automated test suite~~ → 161 `pytest` tests across every non-root-dependent module
-- [ ] Man-in-the-Middle attack demonstration (plaintext HTTP vs. HTTPS)
-- [ ] Advanced firewall rules (domain filtering, application-layer protocol filtering)
-- [ ] UDP support alongside TCP tunneling
-- [ ] Optional compression before encryption
-- [ ] systemd service files for persistent server deployment
-- [ ] CSRF token on web-panel forms (currently relying on `SameSite=Lax` + `HttpOnly` cookies only)
+- [x] ~~Real encryption~~ → authenticated encryption with forward secrecy (v2)
+- [x] ~~Multiplexing, heartbeat, fragmentation, load balancing~~ (v2, course bonus items)
+- [x] ~~CSRF protection on panel forms~~ → CSRF tokens + CSP (v2)
+- [x] ~~Advanced firewall rules (domain filtering)~~ → domains, CIDR, port ranges (v2)
+- [ ] UDP transport for TUN mode (avoid TCP-over-TCP)
+- [ ] SOCKS5 `UDP ASSOCIATE` and IPv6
+- [ ] Per-user keys or server certificates instead of a single PSK
+- [ ] systemd units and a Docker-based lab
+
+---
+
+## 🔖 Versions
+
+| Release | Where | |
+|---|---|---|
+| **v2.0.0 "Aurora"** | [`main`](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/tree/main) · [release](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/releases/tag/v2.0.0) | this README |
+| **v1.0.0** | tag [`v1.0.0`](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/tree/v1.0.0) · branch [`v1`](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/tree/v1) · [release](https://github.com/AMiR-Mofateh/Tunneling-VPN-PROXY-Core-Implementation/releases/tag/v1.0.0) | the original course submission, untouched |
+
+Upgrading from v1: the database is migrated automatically on the first start, but v1 clients are
+refused by default (they cannot encrypt properly) — update the clients, or run the server with
+`VPN_ALLOW_LEGACY_CLIENTS=1` during the transition. Details in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
 ## 📄 License
 
-This project was built for educational purposes as part of a networking/security coursework submission — every network and security layer implemented from scratch, with no VPN frameworks involved; the control-plane web panel uses standard, well-known tools (Flask, SQLite, JWT) the way a real service would. Feel free to fork and extend it.
-
----
+[MIT](LICENSE). Built for educational purposes as a Computer Networks course project: every network and
+security layer of the tunnel is implemented from scratch; the control panel uses standard tools
+(Flask, SQLite, JWT) the way a real service would. The panel fonts (Inter, Space Grotesk, JetBrains Mono)
+are self-hosted under the [SIL Open Font License](static/fonts/OFL.txt).
 
 <div align="center">
 
+<br>
+
 ### ⭐ If this project helped you or you just think it's cool, consider giving it a star!
 
-**It really helps and keeps this kind of from-scratch, no-shortcuts project going 🙌**
-
-<br/>
-
-Made with 🐍 Python, 🔧 raw sockets, 🗄️ SQLite, and way too much `tcpdump`
+Made with 🐍 Python, 🔧 raw sockets, 🔐 a lot of reading about key schedules, and way too much `tcpdump`
 
 </div>
