@@ -478,7 +478,7 @@ class VPNServer:
             virtual_ip = self.ip_pool.acquire()
             if virtual_ip is None:
                 protocol.send_json(client_sock, {"type": "auth_fail", "reason": "server_full"})
-                cli_ui.warn(f"Server IP pool is full - Connection rejected for {address}")
+                cli_ui.warn(f"Server IP pool is full - Connection rejected for {address[0]}:{address[1]}")
                 return
 
             db_session_id = database.create_session(user["id"], "tun", client_addr, virtual_ip=virtual_ip,
@@ -501,7 +501,7 @@ class VPNServer:
             self._forward_client_to_tun(session)
 
         except PermissionError as exc:
-            cli_ui.warn(f"Connection rejected from {address}: {exc}")
+            cli_ui.warn(f"Connection rejected from {address[0]}:{address[1]}: {exc}")
         except protocol.ProtocolError as exc:
             if session is not None and not session.close_reason and not isinstance(exc, protocol.ConnectionClosed):
                 session.close_reason = "protocol_error"
