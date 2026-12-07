@@ -17,6 +17,7 @@ import pytest
 
 import protocol
 import proxy_server
+import socks5
 
 
 def _socks_greeting_bytes(methods=(0x00,)):
@@ -95,7 +96,8 @@ class TestConnectRequest:
         reader = protocol.FrameStreamReader(right)
         with pytest.raises(proxy_server.SocksError) as exc_info:
             proxy_server._read_connect_request(reader)
-        assert exc_info.value.reply_code == proxy_server._REP_GENERAL_FAILURE
+        # RFC 1928: X'07' = Command not supported
+        assert exc_info.value.reply_code == socks5.REP_COMMAND_NOT_SUPPORTED
 
     def test_rejects_ipv6_address_type(self, socket_pair):
         left, right = socket_pair
@@ -188,7 +190,7 @@ class TestHandleProxySessionEndToEnd:
             upstream_here.close()
             server_thread.join(timeout=2)
 
-    def test_firewall_blocked_destination_gets_general_failure(self, monkeypatch, socket_pair):
+    def test_firewall_blocked_destination_gets_not_allowed_reply(self, monkeypatch, socket_pair):
         server_side_tunnel, client_side_tunnel = socket_pair
         logged = []
 
@@ -202,7 +204,8 @@ class TestHandleProxySessionEndToEnd:
 
         try:
             reply = self._run_fake_client(client_side_tunnel, _socks_connect_request_ipv4("9.9.9.9", 80))
-            assert reply[1] == proxy_server._REP_GENERAL_FAILURE
+            # RFC 1928: X'02' = connection not allowed by ruleset
+            assert reply[1] == proxy_server._REP_NOT_ALLOWED
             assert len(logged) == 1
             assert logged[0][1].get("blocked") is True
         finally:

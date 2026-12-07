@@ -1,75 +1,181 @@
+"""
+Server side of proxy mode.
+
+* handle_mux_session()   v2: one authenticated tunnel carries many SOCKS
+                         connections as multiplexed streams (see mux.py).
+* handle_proxy_session() v1 (legacy): one tunnel per SOCKS connection; the
+                         SOCKS5 handshake itself travels through the tunnel.
+
+Both paths check the firewall before connecting upstream, log the destination
+(with its domain when the client sent one), rate-limit and account every byte.
+When the session object provides the v2 hooks (is_blocked / account / on_*),
+they are used; otherwise the legacy module-level calls are used, so the v1
+behaviour (and its tests) still hold.
+"""
 import socket
-import struct
 import threading
 
 import database
 import firewall
+import mux
 import protocol
+import socks5
 
-_SOCKS_VERSION = 0x05
-_METHOD_NO_AUTH = 0x00
-
-_CMD_CONNECT = 0x01
-
-_ATYP_IPV4 = 0x01
-_ATYP_DOMAIN = 0x03
-_ATYP_IPV6 = 0x04
-
-_REP_SUCCESS = 0x00
-_REP_GENERAL_FAILURE = 0x01
-_REP_ATYP_NOT_SUPPORTED = 0x08
+_SOCKS_VERSION = socks5.VERSION
+_METHOD_NO_AUTH = socks5.METHOD_NO_AUTH
+_CMD_CONNECT = socks5.CMD_CONNECT
+_ATYP_IPV4 = socks5.ATYP_IPV4
+_ATYP_DOMAIN = socks5.ATYP_DOMAIN
+_ATYP_IPV6 = socks5.ATYP_IPV6
+_REP_SUCCESS = socks5.REP_SUCCESS
+_REP_GENERAL_FAILURE = socks5.REP_GENERAL_FAILURE
+_REP_NOT_ALLOWED = socks5.REP_NOT_ALLOWED
+_REP_ATYP_NOT_SUPPORTED = socks5.REP_ATYP_NOT_SUPPORTED
 
 _UPSTREAM_CONNECT_TIMEOUT = 10
 
-
-class SocksError(Exception):
-    """خطا در هندشیک یا پردازش پروتکل SOCKS5"""
-
-    def __init__(self, reply_code: int, message: str):
-        super().__init__(message)
-        self.reply_code = reply_code
+SocksError = socks5.SocksError
+_read_greeting = socks5.read_greeting
+_read_connect_request = socks5.read_connect_request
+_build_reply = socks5.build_reply
 
 
-def _read_greeting(reader: protocol.FrameStreamReader) -> None:
-    """مرحلهٔ اول: مذاکرهٔ متد احراز هویت. لیست متدها را نادیده می‌گیریم و همیشه
-    no-auth انتخاب می‌کنیم"""
-    version, num_methods = reader.read_exactly(2)
-    if version != _SOCKS_VERSION:
-        raise SocksError(_REP_GENERAL_FAILURE, f"Unsupported SOCKS version: {version}")
-    reader.read_exactly(num_methods)
+# --- hooks: v2 session methods when available, v1 module calls otherwise --------------
+
+def _resolve(host: str, is_domain: bool):
+    if not is_domain:
+        return host
+    try:
+        return socket.gethostbyname(host)
+    except OSError:
+        return None
 
 
-def _read_connect_request(reader: protocol.FrameStreamReader) -> tuple:
-    """مرحلهٔ دوم: درخواست
-    CONNECT
-    خروجی: (host, port, is_domain)"""
-    version, cmd, _reserved, address_type = reader.read_exactly(4)
+def _check_firewall(session, ip, port, domain) -> bool:
+    hook = getattr(session, "is_blocked", None)
+    if callable(hook):
+        return hook(ip, port, domain)
+    return firewall.is_blocked(session.user_id, ip, port, domain=domain)
 
-    if version != _SOCKS_VERSION:
-        raise SocksError(_REP_GENERAL_FAILURE, f"Unsupported SOCKS version: {version}")
-    if cmd != _CMD_CONNECT:
-        raise SocksError(_REP_GENERAL_FAILURE, f"Only CONNECT command is supported (received: {cmd})")
 
-    if address_type == _ATYP_IPV4:
-        host = socket.inet_ntoa(reader.read_exactly(4))
-        is_domain = False
-    elif address_type == _ATYP_DOMAIN:
-        (domain_length,) = reader.read_exactly(1)
-        host = reader.read_exactly(domain_length).decode("ascii", errors="ignore")
-        is_domain = True
+def _account(session, bytes_up: int, bytes_down: int) -> str:
+    hook = getattr(session, "account", None)
+    if callable(hook):
+        return hook(bytes_up, bytes_down)
+    database.update_session_bytes(session.db_session_id, bytes_up=bytes_up, bytes_down=bytes_down)
+    return database.increment_usage(session.user_id, bytes_up=bytes_up, bytes_down=bytes_down)
+
+
+def _notify(session, name: str, *args) -> None:
+    hook = getattr(session, name, None)
+    if callable(hook):
+        hook(*args)
+
+
+def _log(session, message: str) -> None:
+    hook = getattr(session, "log", None)
+    if callable(hook):
+        hook(message)
     else:
-        raise SocksError(_REP_ATYP_NOT_SUPPORTED, f"Address type not supported (IPv6 not implemented): {address_type}")
-
-    (port,) = struct.unpack(">H", reader.read_exactly(2))
-    return host, port, is_domain
+        print(message)
 
 
-def _build_reply(reply_code: int) -> bytes:
-    """ساخت پاسخ استاندارد
-    SOCKS5
-    چون به آدرس/پورت مقید واقعی نیازی نداریم، صفر می‌فرستیم"""
-    return bytes([_SOCKS_VERSION, reply_code, 0x00, _ATYP_IPV4]) + b"\x00\x00\x00\x00\x00\x00"
+def _open_upstream(session, host: str, port: int, is_domain: bool):
+    """
+    Firewall check + traffic log + upstream connect, shared by both modes.
+    Returns (upstream_socket, reply_code); upstream_socket is None on failure.
+    """
+    domain = host if is_domain else None
+    ip_to_check = _resolve(host, is_domain)
 
+    if ip_to_check and _check_firewall(session, ip_to_check, port, domain):
+        _log(session, f"[Proxy] '{session.username}': destination {host}:{port} blocked by firewall policy")
+        database.log_traffic(session.user_id, session.db_session_id, ip_to_check, port, "TCP",
+                             domain=domain, blocked=True)
+        _notify(session, "on_blocked", host, port)
+        return None, _REP_NOT_ALLOWED
+
+    try:
+        upstream = socket.create_connection((host, port), timeout=_UPSTREAM_CONNECT_TIMEOUT)
+    except OSError as exc:
+        _log(session, f"[Proxy][!] '{session.username}': connection to {host}:{port} failed: {exc}")
+        return None, socks5.reply_for_error(exc)
+
+    upstream.settimeout(None)
+    try:
+        resolved_ip = upstream.getpeername()[0]
+    except (OSError, IndexError, TypeError):
+        resolved_ip = ip_to_check or host
+    database.log_traffic(session.user_id, session.db_session_id, resolved_ip, port, "TCP", domain=domain)
+    _log(session, f"[Proxy] '{session.username}': -> {host}:{port}")
+    return upstream, _REP_SUCCESS
+
+
+# --- v2: multiplexed streams ----------------------------------------------------------------
+
+def handle_mux_session(session, on_control=None) -> mux.Multiplexer:
+    """Serve every stream of one multiplexed proxy tunnel until it closes (blocking)."""
+    channel = protocol.channel_for(session.sock)
+    multiplexer = mux.Multiplexer(channel, role="server", on_control=on_control,
+                                  open_handler=lambda stream, request: _serve_stream(session, multiplexer, stream, request))
+    session.mux = multiplexer
+    multiplexer.run()
+    return multiplexer
+
+
+def _serve_stream(session, multiplexer: "mux.Multiplexer", stream: "mux.MuxStream", request: dict) -> None:
+    host = str(request.get("host", ""))
+    try:
+        port = int(request.get("port"))
+    except (TypeError, ValueError):
+        port = 0
+    if not host or not 0 < port < 65536:
+        multiplexer.reply(stream, _REP_GENERAL_FAILURE)
+        return
+
+    is_domain = not _looks_like_ip(host)
+    upstream, reply_code = _open_upstream(session, host, port, is_domain)
+    multiplexer.reply(stream, reply_code)
+    if upstream is None:
+        return
+
+    def before_upload(size):
+        session.upload_limiter.consume(size)
+
+    def after_upload(size):
+        if _account(session, size, 0) == "exhausted":
+            _quota_exhausted(session, stream)
+
+    def before_download(size):
+        session.download_limiter.consume(size)
+
+    def after_download(size):
+        if _account(session, 0, size) == "exhausted":
+            _quota_exhausted(session, stream)
+
+    try:
+        mux.splice(upstream, stream, multiplexer.chunk_size,
+                   inbound_hooks=(before_download, after_download),
+                   outbound_hooks=(before_upload, after_upload))
+    finally:
+        upstream.close()
+
+
+def _quota_exhausted(session, stream: "mux.MuxStream") -> None:
+    """Stop this stream; the v2 server hook also tears down the whole tunnel."""
+    _notify(session, "on_quota_exhausted")
+    stream.reset("quota exceeded")
+
+
+def _looks_like_ip(host: str) -> bool:
+    try:
+        socket.inet_aton(host)
+        return host.count(".") == 3
+    except OSError:
+        return False
+
+
+# --- v1: one tunnel per SOCKS connection -------------------------------------------------
 
 def _half_close(sock: socket.socket) -> None:
     try:
@@ -79,12 +185,7 @@ def _half_close(sock: socket.socket) -> None:
 
 
 def _notify_quota_exceeded(tunnel_sock: socket.socket) -> None:
-    """اطلاع
-    best-effort
-    به کلاینت پیش از قط  شدن رله - معادل
-    _notify_and_close
-    سرور، برای
-    TUN mode"""
+    """اطلاع best-effort به کلاینت پیش از قطع شدن رله"""
     try:
         protocol.send_json(tunnel_sock, {"type": "quota_exceeded", "reason": "Data quota exceeded."})
     except OSError:
@@ -92,19 +193,15 @@ def _notify_quota_exceeded(tunnel_sock: socket.socket) -> None:
 
 
 def _relay_upstream_to_tunnel(upstream_sock: socket.socket, tunnel_sock: socket.socket, session) -> None:
-    """خواندن بایت خام از سوکت مقصد واقعی (دانلود)، رمزگذاری، ارسال به تونل، و ثبت آمار مصرف"""
+    """خواندن بایت خام از مقصد واقعی (دانلود)، رمزگذاری، ارسال به تونل، و ثبت آمار مصرف"""
     try:
         while True:
-            chunk = upstream_sock.recv(4096)
+            chunk = upstream_sock.recv(16384)
             if not chunk:
                 break
-
             session.download_limiter.consume(len(chunk))
-
             protocol.send_frame(tunnel_sock, chunk)
-            database.update_session_bytes(session.db_session_id, bytes_up=0, bytes_down=len(chunk))
-            new_status = database.increment_usage(session.user_id, bytes_up=0, bytes_down=len(chunk))
-            if new_status == "exhausted":
+            if _account(session, 0, len(chunk)) == "exhausted":
                 _notify_quota_exceeded(tunnel_sock)
                 break
     except (protocol.ProtocolError, OSError):
@@ -114,17 +211,13 @@ def _relay_upstream_to_tunnel(upstream_sock: socket.socket, tunnel_sock: socket.
 
 
 def _relay_tunnel_to_upstream(tunnel_sock: socket.socket, upstream_sock: socket.socket, session) -> None:
-    """خوندن فریم رمزگذاری‌شده از تونل (آپلود)، رمزگشایی، ارسال بایت خام به مقصد واقعی، و ثبت آمار مصرف"""
+    """خوندن فریم رمزگذاری‌شده از تونل (آپلود)، رمزگشایی، ارسال به مقصد واقعی، و ثبت آمار مصرف"""
     try:
         while True:
             chunk = protocol.recv_frame(tunnel_sock)
-
             session.upload_limiter.consume(len(chunk))
-
             upstream_sock.sendall(chunk)
-            database.update_session_bytes(session.db_session_id, bytes_up=len(chunk), bytes_down=0)
-            new_status = database.increment_usage(session.user_id, bytes_up=len(chunk), bytes_down=0)
-            if new_status == "exhausted":
+            if _account(session, len(chunk), 0) == "exhausted":
                 _notify_quota_exceeded(tunnel_sock)
                 break
     except (protocol.ProtocolError, OSError):
@@ -135,20 +228,9 @@ def _relay_tunnel_to_upstream(tunnel_sock: socket.socket, upstream_sock: socket.
 
 def handle_proxy_session(session) -> None:
     """
-    یک نشست
-    (
-        session.sock
-        تازه احراز هویت‌شده
-        mode == "proxy"
-    )
-    رو  می‌گیرد، هندشیک
-    SOCKS5
-    رو کامل می‌کنه به مقصد درخواستی وصل می‌شه
-    مقصد رو در تاریخچهٔ ترافیک ثبت می‌کند ( ۴.۱ - به‌همراه دامنه، اگه
-    برنامه‌ی محلی به‌جای
-    IP،
-    دامنه فرستاده باشه) و رلهٔ دوطرفه را با
-    حسابداری مصرف (بخش ۲) تا آخر اتصال ادامه می‌دهد.
+    یک نشست تازه احراز هویت‌شده (mode == "proxy"، بدون Multiplexing) رو
+    می‌گیره، هندشیک SOCKS5 رو کامل می‌کنه، به مقصد وصل می‌شه، مقصد رو در
+    تاریخچهٔ ترافیک ثبت می‌کنه و رلهٔ دوطرفه رو با حسابداری مصرف ادامه می‌ده.
     """
     tunnel_sock = session.sock
     reader = protocol.FrameStreamReader(tunnel_sock)
@@ -164,50 +246,14 @@ def handle_proxy_session(session) -> None:
             protocol.send_frame(tunnel_sock, _build_reply(exc.reply_code))
             raise
 
-        """  ۶.۲:
-             فایروال - قوانین بر اساس
-             IP/پورت
-             هستن، پس اگه کلاینت
-             دامنه فرستاده
-             (SOCKS5 با Proxy DNS)
-             قبل از چک، یه بار
-             resolve
-             می‌کنیم؛ خودِ
-             resolve
-             هنوز هیچ اتصالی به
-             upstream
-             برقرار نمی‌کنه
-        """
-        try:
-            ip_to_check = socket.gethostbyname(host) if is_domain else host
-        except OSError:
-            ip_to_check = None
-
-        if ip_to_check and firewall.is_blocked(session.user_id, ip_to_check, port):
-            print(f"[Proxy] '{session.username}': destination {host}:{port} blocked by firewall policy")
-            database.log_traffic(session.user_id, session.db_session_id, ip_to_check, port, "TCP",
-                                  domain=(host if is_domain else None), blocked=True)
-            protocol.send_frame(tunnel_sock, _build_reply(_REP_GENERAL_FAILURE))
-            raise SocksError(_REP_GENERAL_FAILURE, f"Destination {host}:{port} is blocked by firewall policy")
-
-        try:
-            upstream_sock = socket.create_connection((host, port), timeout=_UPSTREAM_CONNECT_TIMEOUT)
-        except OSError as exc:
-            protocol.send_frame(tunnel_sock, _build_reply(_REP_GENERAL_FAILURE))
-            raise SocksError(_REP_GENERAL_FAILURE, f"Connection to {host}:{port} failed: {exc}") from exc
-
-        protocol.send_frame(tunnel_sock, _build_reply(_REP_SUCCESS))
-        print(f"[Proxy] '{session.username}': SOCKS5 connection established -> destination: {host}:{port}")
-
-        resolved_ip = upstream_sock.getpeername()[0]
-        domain = host if is_domain else None
-        database.log_traffic(session.user_id, session.db_session_id, resolved_ip, port, "TCP", domain=domain)
-
+        upstream_sock, reply_code = _open_upstream(session, host, port, is_domain)
+        protocol.send_frame(tunnel_sock, _build_reply(reply_code))
+        if upstream_sock is None:
+            raise SocksError(reply_code, f"Destination {host}:{port}: {socks5.REPLY_TEXT.get(reply_code)}")
 
         leftover = reader.take_buffered_extra()
         if leftover:
             upstream_sock.sendall(leftover)
-
 
         to_tunnel_thread = threading.Thread(
             target=_relay_upstream_to_tunnel, args=(upstream_sock, tunnel_sock, session), daemon=True
