@@ -113,6 +113,7 @@ def test_firewall_blocks_stream_with_not_allowed(vpn, upstream):
     try:
         stream = client_mux.open_stream(*upstream)
         assert stream.status == 0x02
+        vpn.flow_log.flush()  # flow rows are written asynchronously (off the CONNECT path)
         assert database.list_traffic_log()[0]["blocked"] == 1
     finally:
         client_mux.close()

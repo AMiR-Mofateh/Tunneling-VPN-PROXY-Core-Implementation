@@ -145,3 +145,56 @@ class UsageAccountant:
         if self._on_revoked is not None:
             for uid, status in revoked:
                 self._on_revoked(uid, status)
+
+
+class FlowLogWriter:
+    """
+    Traffic-log rows (one per new destination flow) written in batches by a
+    background thread, so opening a proxied connection never waits for an
+    SQLite commit (that commit used to sit between SOCKS CONNECT and its reply).
+    """
+
+    def __init__(self, flush_interval: float = 0.5, database_module=None):
+        import database
+        self._db = database_module or database
+        self._flush_interval = flush_interval
+        self._lock = threading.Lock()
+        self._rows = []
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread = None
+
+    def start(self) -> None:
+        if self._flush_interval and self._thread is None:
+            self._thread = threading.Thread(target=self._run, name="flow-log-writer", daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+        self.flush()
+
+    def add(self, user_id: int, session_id, dest_ip: str, dest_port, protocol: str,
+            domain: str = None, blocked: bool = False) -> None:
+        with self._lock:
+            self._rows.append((session_id, user_id, dest_ip, dest_port, protocol, domain, int(bool(blocked))))
+            backlog = len(self._rows)
+        if backlog >= 200:
+            self._wake.set()
+
+    def flush(self) -> None:
+        with self._lock:
+            rows, self._rows = self._rows, []
+        if rows:
+            self._db.log_traffic_batch(rows)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self._wake.wait(self._flush_interval)
+            self._wake.clear()
+            try:
+                self.flush()
+            except Exception as exc:  # never let logging kill the server
+                print(f"[FlowLog][!] Flush failed: {exc}")

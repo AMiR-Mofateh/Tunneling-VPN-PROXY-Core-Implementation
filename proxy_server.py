@@ -66,6 +66,15 @@ def _account(session, bytes_up: int, bytes_down: int) -> str:
     return database.increment_usage(session.user_id, bytes_up=bytes_up, bytes_down=bytes_down)
 
 
+def _record_flow(session, dest_ip, port, domain, blocked=False) -> None:
+    hook = getattr(session, "record_flow", None)
+    if callable(hook):
+        hook(dest_ip, port, "TCP", domain, blocked)
+    else:
+        database.log_traffic(session.user_id, session.db_session_id, dest_ip, port, "TCP",
+                             domain=domain, blocked=blocked)
+
+
 def _notify(session, name: str, *args) -> None:
     hook = getattr(session, name, None)
     if callable(hook):
@@ -90,8 +99,7 @@ def _open_upstream(session, host: str, port: int, is_domain: bool):
 
     if ip_to_check and _check_firewall(session, ip_to_check, port, domain):
         _log(session, f"[Proxy] '{session.username}': destination {host}:{port} blocked by firewall policy")
-        database.log_traffic(session.user_id, session.db_session_id, ip_to_check, port, "TCP",
-                             domain=domain, blocked=True)
+        _record_flow(session, ip_to_check, port, domain, blocked=True)
         _notify(session, "on_blocked", host, port)
         return None, _REP_NOT_ALLOWED
 
@@ -103,10 +111,14 @@ def _open_upstream(session, host: str, port: int, is_domain: bool):
 
     upstream.settimeout(None)
     try:
+        upstream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except OSError:
+        pass
+    try:
         resolved_ip = upstream.getpeername()[0]
     except (OSError, IndexError, TypeError):
         resolved_ip = ip_to_check or host
-    database.log_traffic(session.user_id, session.db_session_id, resolved_ip, port, "TCP", domain=domain)
+    _record_flow(session, resolved_ip, port, domain)
     _log(session, f"[Proxy] '{session.username}': -> {host}:{port}")
     return upstream, _REP_SUCCESS
 

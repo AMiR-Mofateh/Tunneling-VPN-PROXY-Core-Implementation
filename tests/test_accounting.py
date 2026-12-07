@@ -95,3 +95,15 @@ def test_failed_flush_keeps_the_counts(fresh_db, monkeypatch):
     monkeypatch.setattr(database, "apply_usage_batch", original)
     accountant.flush()
     assert database.get_user_by_id(user["id"])["quota_used_bytes"] == 50
+
+
+def test_flow_log_writer_batches_rows(fresh_db):
+    from accounting import FlowLogWriter
+    user_id = database.create_user("flowuser", "pw")
+    writer = FlowLogWriter(flush_interval=0)
+    writer.add(user_id, None, "1.1.1.1", 443, "TCP", "one.one")
+    writer.add(user_id, None, "9.9.9.9", 53, "UDP", blocked=True)
+    assert database.list_traffic_log() == []  # nothing on the hot path
+    writer.flush()
+    rows = database.list_traffic_log()
+    assert {(r["dest_ip"], r["blocked"]) for r in rows} == {("1.1.1.1", 0), ("9.9.9.9", 1)}

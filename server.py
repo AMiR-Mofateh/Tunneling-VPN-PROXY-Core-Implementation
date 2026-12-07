@@ -80,6 +80,13 @@ class ClientSession:
         database.update_session_bytes(self.db_session_id, bytes_up=bytes_up, bytes_down=bytes_down)
         return database.increment_usage(self.user_id, bytes_up=bytes_up, bytes_down=bytes_down)
 
+    def record_flow(self, dest_ip, dest_port, protocol, domain=None, blocked=False) -> None:
+        if self.server is not None:
+            self.server.flow_log.add(self.user_id, self.db_session_id, dest_ip, dest_port, protocol, domain, blocked)
+        else:
+            database.log_traffic(self.user_id, self.db_session_id, dest_ip, dest_port, protocol,
+                                 domain=domain, blocked=blocked)
+
     def on_blocked(self, host, port) -> None:
         if self.server is not None:
             self.server.metrics.incr("blocked_flows")
@@ -231,6 +238,7 @@ class VPNServer:
 
         self.metrics = metrics.MetricsHub(config.METRICS_HISTORY_SECONDS)
         self.accountant = accounting.UsageAccountant(on_revoked=self._on_user_revoked)
+        self.flow_log = accounting.FlowLogWriter()
         self.firewall = firewall.RuleCache()
         self.auth_guard = auth_guard.FailureTracker()
         self.started_at = time.time()
@@ -276,6 +284,7 @@ class VPNServer:
             self.connection_table.clear_client(session.virtual_ip)
 
         try:
+            self.flow_log.flush()
             self.accountant.flush()
         except Exception as exc:
             cli_ui.warn(f"Accounting flush failed while closing session {session.db_session_id}: {exc}")
@@ -521,8 +530,8 @@ class VPNServer:
                 self.metrics.incr("blocked_packets")
                 if self.connection_table.record(session.virtual_ip, flow_info, blocked=True):
                     self.metrics.incr("blocked_flows")
-                    database.log_traffic(session.user_id, session.db_session_id, flow_info["dst_ip"],
-                                         flow_info["dst_port"], flow_info["protocol"], domain=domain, blocked=True)
+                    session.record_flow(flow_info["dst_ip"], flow_info["dst_port"], flow_info["protocol"],
+                                        domain, blocked=True)
                 continue
 
             packet_size = len(ip_packet)
@@ -531,8 +540,7 @@ class VPNServer:
                 continue
 
             if self.connection_table.record(session.virtual_ip, flow_info, blocked=False):
-                database.log_traffic(session.user_id, session.db_session_id, flow_info["dst_ip"],
-                                     flow_info["dst_port"], flow_info["protocol"], domain=domain)
+                session.record_flow(flow_info["dst_ip"], flow_info["dst_port"], flow_info["protocol"], domain)
 
             status = session.account(packet_size, 0)
             tun_manager.write_packet(self.server_tun_fd, ip_packet)
@@ -686,6 +694,7 @@ class VPNServer:
 
         self.metrics.start()
         self.accountant.start()
+        self.flow_log.start()
 
         web_app = webapp.create_app(vpn_server=self)
         threading.Thread(
@@ -730,6 +739,8 @@ class VPNServer:
             while True:
                 client_sock, address = server_socket.accept()
                 client_sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                # Small control frames (stream replies, PONGs) must not wait for Nagle + delayed ACK.
+                client_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 threading.Thread(
                     target=self._handle_client, args=(client_sock, address), daemon=True
                 ).start()
@@ -748,6 +759,7 @@ class VPNServer:
         while self.active_sessions() and time.time() < deadline:
             time.sleep(0.1)
         self.running = False
+        self.flow_log.stop()
         self.accountant.stop()
         self.metrics.stop()
         database.log_event("system", "Server stopped", level="info")

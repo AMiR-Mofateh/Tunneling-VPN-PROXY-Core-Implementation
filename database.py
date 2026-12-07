@@ -474,6 +474,16 @@ def log_traffic(user_id: int, session_id, dest_ip: str, dest_port, protocol: str
         )
 
 
+def log_traffic_batch(rows: list) -> None:
+    """rows: (session_id, user_id, dest_ip, dest_port, protocol, domain, blocked) tuples, one transaction."""
+    with _connect() as conn:
+        conn.executemany(
+            """INSERT INTO traffic_log (session_id, user_id, dest_ip, dest_port, protocol, domain, blocked)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            rows,
+        )
+
+
 def _traffic_filters(user_id=None, search=None, protocol=None, status=None, after_id=None) -> tuple:
     clauses, params = [], []
     if user_id is not None:

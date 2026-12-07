@@ -349,8 +349,11 @@ class MuxProxyClient:
         while not self._stopping.is_set():
             try:
                 local_sock, _address = listener.accept()
+                local_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             except OSError:
-                return
+                if self._stopping.is_set():
+                    return
+                continue
             threading.Thread(target=self._serve_local, args=(local_sock,), daemon=True).start()
 
     def _say_goodbye(self) -> None:
