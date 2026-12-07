@@ -1,8 +1,15 @@
-import fcntl
+"""
+Linux TUN interface management (userspace, via /dev/net/tun + ioctl).
+
+The platform guard below must run *before* `import fcntl`: fcntl only exists
+on Unix, so on Windows/macOS importing this module raises a clear
+RuntimeError (which server.py / client.py catch to fall back to proxy-only
+mode) instead of an opaque ModuleNotFoundError.
+"""
 import os
+import platform
 import struct
 import subprocess
-import platform
 
 if platform.system() != "Linux":
     raise RuntimeError(
@@ -12,8 +19,7 @@ if platform.system() != "Linux":
         "Proxy mode has no such restriction and works on any OS."
     )
 
-
-import fcntl
+import fcntl  # noqa: E402  (Linux-only, deliberately imported after the guard)
 
 _TUNSETIFF = 0x400454CA
 _IFF_TUN = 0x0001

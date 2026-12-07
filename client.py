@@ -13,7 +13,7 @@ import routing
 try:
     import tun_manager
     TUN_MODE_SUPPORTED = True
-except RuntimeError as _tun_import_error:
+except (RuntimeError, ImportError) as _tun_import_error:
     tun_manager = None
     TUN_MODE_SUPPORTED = False
     _TUN_UNAVAILABLE_REASON = str(_tun_import_error)

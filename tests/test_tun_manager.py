@@ -10,11 +10,15 @@ Mock می‌کنیم تا مطمئن بشیم *منطق* درست است (ساخ
 "Proof of Work" ریدمی پروژه با اسکرین‌شات مستند شده.
 """
 import struct
+import sys
 from unittest.mock import MagicMock
 
 import pytest
 
-import tun_manager
+if not sys.platform.startswith("linux"):
+    pytest.skip("tun_manager is Linux-only (/dev/net/tun + fcntl)", allow_module_level=True)
+
+import tun_manager  # noqa: E402
 
 
 class TestCreateTunDevice:
