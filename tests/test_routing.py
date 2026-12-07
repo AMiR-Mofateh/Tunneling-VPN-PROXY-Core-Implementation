@@ -7,8 +7,6 @@
 """
 from unittest.mock import MagicMock
 
-import pytest
-
 import routing
 
 
@@ -37,36 +35,71 @@ class TestGetDefaultRoute:
         assert gateway == "10.0.2.2"
         assert interface == "enp0s3"
 
-    def test_raises_when_no_default_route_present(self, monkeypatch):
+    def test_returns_none_pair_when_no_default_route_present(self, monkeypatch):
+        """
+        VM کلاینتِ آزمایشگاه (Host-Only) اصلاً default route نداره؛ نباید
+        کرش کنه -- (None, None) برمی‌گرده و revert بعداً default رو حذف می‌کنه.
+        """
         monkeypatch.setattr(routing.subprocess, "run", lambda *a, **k: _ok_result(""))
-        with pytest.raises(RuntimeError, match="default route"):
-            routing.get_default_route()
+        assert routing.get_default_route() == (None, None)
+
+
+class TestGetRouteTo:
+    def test_parses_gateway_route(self, monkeypatch):
+        out = "203.0.113.7 via 10.0.2.2 dev enp0s3 src 10.0.2.15 uid 0\n    cache\n"
+        monkeypatch.setattr(routing.subprocess, "run", lambda *a, **k: _ok_result(out))
+        assert routing.get_route_to("203.0.113.7") == ("10.0.2.2", "enp0s3")
+
+    def test_parses_on_link_route_without_gateway(self, monkeypatch):
+        out = "192.168.56.101 dev enp0s8 src 192.168.56.102 uid 0\n    cache\n"
+        monkeypatch.setattr(routing.subprocess, "run", lambda *a, **k: _ok_result(out))
+        assert routing.get_route_to("192.168.56.101") == (None, "enp0s8")
+
+    def test_unreachable_destination_returns_none_pair(self, monkeypatch):
+        failed = MagicMock(returncode=2, stdout="", stderr="RTNETLINK answers: Network is unreachable")
+        monkeypatch.setattr(routing.subprocess, "run", lambda *a, **k: failed)
+        assert routing.get_route_to("203.0.113.7") == (None, None)
 
 
 class TestApplyTunnelRoutes:
-    def test_replaces_default_route_with_tun_interface(self, monkeypatch):
-        monkeypatch.setattr(
-            routing, "get_default_route", lambda: ("192.168.1.1", "eth0")
-        )
+    def _patch(self, monkeypatch, default_route, server_route):
+        monkeypatch.setattr(routing, "get_default_route", lambda: default_route)
+        monkeypatch.setattr(routing, "get_route_to", lambda ip: server_route)
         calls = []
+        monkeypatch.setattr(routing, "_run", lambda command: calls.append(command))
+        return calls
 
-        def fake_run_helper(command):
-            calls.append(command)
-
-        monkeypatch.setattr(routing, "_run", fake_run_helper)
-
+    def test_replaces_default_route_with_tun_interface(self, monkeypatch):
+        calls = self._patch(monkeypatch, ("192.168.1.1", "eth0"), ("192.168.1.1", "eth0"))
         original_gw, original_iface = routing.apply_tunnel_routes("10.0.0.5", "tun0")
 
-        assert original_gw == "192.168.1.1"
-        assert original_iface == "eth0"
+        assert (original_gw, original_iface) == ("192.168.1.1", "eth0")
         assert ["ip", "route", "replace", "default", "dev", "tun0"] in calls
 
-    def test_returns_original_gateway_and_interface_for_later_revert(self, monkeypatch):
-        monkeypatch.setattr(routing, "get_default_route", lambda: ("10.0.2.2", "enp0s3"))
-        monkeypatch.setattr(routing, "_run", lambda command: None)
+    def test_pins_server_route_through_gateway_before_switching_default(self, monkeypatch):
+        """
+        بدون این /32، اتصالِ خودِ تونل به سرور وارد tun0 می‌شه (حلقهٔ
+        مسیریابی) -- مگر سرور روی همون زیرشبکه باشه.
+        """
+        calls = self._patch(monkeypatch, ("192.168.1.1", "eth0"), ("192.168.1.1", "eth0"))
+        routing.apply_tunnel_routes("203.0.113.7", "tun0")
 
-        gw, iface = routing.apply_tunnel_routes("10.0.0.5", "tun0")
-        assert (gw, iface) == ("10.0.2.2", "enp0s3")
+        pin = ["ip", "route", "replace", "203.0.113.7/32", "via", "192.168.1.1", "dev", "eth0"]
+        assert calls.index(pin) < calls.index(["ip", "route", "replace", "default", "dev", "tun0"])
+
+    def test_pins_on_link_server_without_gateway(self, monkeypatch):
+        calls = self._patch(monkeypatch, (None, None), (None, "enp0s8"))
+        routing.apply_tunnel_routes("192.168.56.101", "tun0")
+        assert ["ip", "route", "replace", "192.168.56.101/32", "dev", "enp0s8"] in calls
+
+    def test_no_pin_when_server_route_unknown(self, monkeypatch):
+        calls = self._patch(monkeypatch, (None, None), (None, None))
+        routing.apply_tunnel_routes("192.168.56.101", "tun0")
+        assert calls == [["ip", "route", "replace", "default", "dev", "tun0"]]
+
+    def test_returns_original_gateway_and_interface_for_later_revert(self, monkeypatch):
+        self._patch(monkeypatch, ("10.0.2.2", "enp0s3"), ("10.0.2.2", "enp0s3"))
+        assert routing.apply_tunnel_routes("10.0.0.5", "tun0") == ("10.0.2.2", "enp0s3")
 
 
 class TestRevertTunnelRoutes:
@@ -86,6 +119,12 @@ class TestRevertTunnelRoutes:
         # حذف مسیر استثنا باید قبل از بازگردوندنِ مسیر پیش‌فرض باشه
         assert calls[0][:3] == ["ip", "route", "del"]
         assert calls[1][:4] == ["ip", "route", "replace", "default"]
+
+    def test_revert_without_original_gateway_deletes_tunnel_default(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(routing, "_run", lambda command: calls.append(command))
+        routing.revert_tunnel_routes("192.168.56.101", None, None)
+        assert calls[-1] == ["ip", "route", "del", "default"]
 
 
 class TestRunHelperDoesNotRaiseOnFailure:
