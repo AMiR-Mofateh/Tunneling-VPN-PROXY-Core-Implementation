@@ -231,8 +231,8 @@ svg.i.lg { width: 22px; height: 22px; }
   background: rgba(var(--tone-rgb, var(--a1-rgb)), .12); box-shadow: 0 0 0 1px rgba(var(--tone-rgb, var(--a1-rgb)), .22) inset, 0 0 22px -6px rgba(var(--tone-rgb, var(--a1-rgb)), .7); }
 .kpi .value { margin-top: 14px; font-family: var(--font-mono); font-size: 30px; font-weight: 600; letter-spacing: -.03em; line-height: 1.05; }
 .kpi .value small { font-size: 14px; color: var(--text-3); font-weight: 500; margin-left: 4px; letter-spacing: 0; }
-.kpi .foot { margin-top: auto; padding-top: 8px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); }
-.kpi canvas.spark { position: absolute; right: 0; bottom: 0; width: 58%; height: 54px; opacity: .9; pointer-events: none; }
+.kpi .foot { position: relative; z-index: 1; margin-top: auto; padding-top: 8px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); }
+.kpi canvas.spark { position: absolute; right: 0; bottom: 0; width: 50%; height: 50px; opacity: .9; pointer-events: none; }
 .kpi::after { content: ""; position: absolute; width: 160px; height: 160px; right: -60px; top: -70px; border-radius: 50%;
   background: radial-gradient(circle, rgba(var(--tone-rgb, var(--a1-rgb)), .18), transparent 70%); pointer-events: none; }
 .tone-ok { --tone: var(--ok); --tone-rgb: var(--ok-rgb); }
@@ -242,8 +242,8 @@ svg.i.lg { width: 22px; height: 22px; }
 .tone-a3 { --tone: var(--a3); --tone-rgb: var(--a3-rgb); }
 
 .delta { display: inline-flex; align-items: center; gap: 4px; font-family: var(--font-mono); font-size: 11.5px; padding: 1px 7px; border-radius: 99px; background: rgba(255, 255, 255, .05); color: var(--text-2); }
-.delta.up { color: var(--a1); background: rgba(var(--a1-rgb), .1); }
-.delta.down { color: var(--a3); background: rgba(var(--a3-rgb), .1); }
+.delta.up { color: var(--a1); background: linear-gradient(rgba(var(--a1-rgb), .12), rgba(var(--a1-rgb), .12)), rgba(8, 12, 26, .88); }
+.delta.down { color: var(--a3); background: linear-gradient(rgba(var(--a3-rgb), .12), rgba(var(--a3-rgb), .12)), rgba(8, 12, 26, .88); }
 
 /* --- tunnel core hero ---------------------------------------------------------------------- */
 
@@ -251,7 +251,7 @@ svg.i.lg { width: 22px; height: 22px; }
 .core canvas.tunnel { position: absolute; inset: 0; width: 100%; height: 100%; }
 .core .core-head { position: relative; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 18px 22px 0; }
 .core .core-center { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 1; }
-.core .readout { text-align: center; padding: 18px 26px; border-radius: 22px; background: radial-gradient(circle, rgba(3, 5, 12, .78), rgba(3, 5, 12, .25) 70%, transparent 100%); }
+.core .readout { text-align: center; padding: 34px 56px; background: radial-gradient(ellipse closest-side, rgba(3, 5, 12, .80), rgba(3, 5, 12, .45) 55%, rgba(3, 5, 12, 0) 100%); }
 .core .readout .big { font-family: var(--font-mono); font-size: 44px; font-weight: 600; letter-spacing: -.04em; line-height: 1; text-shadow: 0 0 28px rgba(var(--a1-rgb), .55); }
 .core .readout .unit { font-size: 16px; color: var(--text-2); margin-left: 6px; letter-spacing: 0; }
 .core .readout .cap { margin-top: 8px; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--text-3); }
@@ -359,6 +359,8 @@ svg.i.lg { width: 22px; height: 22px; }
 .input, select.input, textarea.input { width: 100%; height: 40px; padding: 0 13px; border-radius: 11px; border: 1px solid var(--line-2); background: rgba(4, 7, 16, .66); color: var(--text);
   font: inherit; font-size: 13.5px; outline: none; transition: border-color .2s, box-shadow .2s, background .2s; }
 .input::placeholder { color: var(--text-4); }
+input.input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+input.input[type=number]::-webkit-inner-spin-button, input.input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .input:focus { border-color: rgba(var(--a1-rgb), .7); box-shadow: 0 0 0 4px rgba(var(--a1-rgb), .12), 0 0 22px -8px rgba(var(--a1-rgb), .8); background: rgba(4, 7, 16, .9); }
 select.input { appearance: none; padding-right: 34px; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a96b8' stroke-width='2.4' stroke-linecap='round'><path d='m6 9 6 6 6-6'/></svg>"); background-repeat: no-repeat; background-position: right 12px center; }
 select.input option { background: #0b1122; }
